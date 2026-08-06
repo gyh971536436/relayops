@@ -1,0 +1,39 @@
+from __future__ import annotations
+
+import httpx
+
+from .models import RunStatus, StartVerificationRequest, StepEvent, VerificationResult
+from .tools import ObservabilitySource
+
+
+class RecoveryVerifier:
+    """A narrow read-only agent: observe post-action SLOs, never mutate systems."""
+
+    def __init__(self, source: ObservabilitySource) -> None:
+        self.source = source
+
+    async def verify(self, request: StartVerificationRequest) -> VerificationResult:
+        evidence = await self.source.metrics(request.incident)
+        attributes = evidence[0].attributes if evidence else {}
+        error_rate = float(attributes.get("error_rate", attributes.get("after", 1.0)))
+        version = str(attributes.get("version", "unknown"))
+        request_count = int(attributes.get("requests", 0))
+        recovered = version == "v41" and request_count >= 100 and error_rate <= 0.01
+        summary = (
+            f"Recovery verified: {version} served {request_count} requests at {error_rate:.1%} errors."
+            if recovered else
+            f"Recovery not yet verified: version={version}, requests={request_count}, error_rate={error_rate:.1%}."
+        )
+        result = VerificationResult(recovered=recovered, observed_version=version, error_rate=error_rate, request_count=request_count, summary=summary)
+        event = StepEvent(
+            step_key=f"verification.{request.tool_call_id}", agent_name="verification", step_type="VERIFICATION",
+            status=RunStatus.SUCCEEDED if recovered else RunStatus.PARTIAL, summary=summary,
+            output=result.model_dump(mode="json"),
+        )
+        try:
+            async with httpx.AsyncClient(timeout=3.0) as client:
+                await client.post(request.callback_url, headers={"X-RelayOps-Internal-Token": request.callback_token}, json=event.model_dump(mode="json"))
+        except httpx.HTTPError:
+            # Core can retry the idempotent verification request; step_key deduplicates callbacks.
+            pass
+        return result

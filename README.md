@@ -1,0 +1,49 @@
+# RelayOps
+
+AI 原生故障协同与安全执行平台。
+
+本项目由 `llfcchat` 的分布式即时通信思想演进而来，面向研发团队故障响应场景，将实时协作、可靠消息、Agent 诊断、RAG、工具调用、人工审批、可观测性和评测整合为一个可运行、可压测、可解释的完整系统。
+
+Phase 1～4 已实现：Go 实时协作 Core、PostgreSQL/Redis、Transactional Outbox、Kafka/Redpanda Relay，以及 FastAPI + LangGraph 层级式多 Agent。Coordinator 并行调查后，修复提案通过人工审批和白名单 Executor 幂等回滚，再由 Verification Agent 验证 SLO 恢复。
+
+## 文档入口
+
+从 [`docs/tutorial/00-阅读指南与项目总览.md`](docs/tutorial/00-阅读指南与项目总览.md) 开始，按照编号顺序阅读和实施。
+
+- [Phase 1 技术说明](docs/PHASE1.md)
+- [Phase 1 验收步骤](docs/ACCEPTANCE.md)
+- [Phase 1 API 与事件契约](docs/API-CONTRACT.md)
+- [Phase 2 可靠消息验收](docs/PHASE2.md)
+- [Phase 3 多 Agent 诊断验收](docs/PHASE3.md)
+- [Phase 4 安全执行闭环验收](docs/PHASE4.md)
+- [Phase 1 架构边界](docs/adr/001-phase-1-boundaries.md)
+- [层级式多 Agent 架构决策](docs/adr/002-hierarchical-multi-agent.md)
+
+## 快速启动
+
+```bash
+cp .env.example .env
+docker compose up --build
+```
+
+访问 `http://localhost:3000`，使用 `demo@relayops.local / relayops-demo` 登录。详细验收见上方文档。
+
+## 目录规划
+
+```text
+relayops/
+├── apps/                    # 前端应用（编码阶段创建）
+├── services/                # Go Core、Python Agent、演示服务
+├── packages/                # 协议、事件契约和生成 SDK
+├── deploy/                  # Docker Compose 与可观测性配置
+├── tests/                   # 集成、E2E、故障和 Agent 评测
+├── benchmarks/              # 压测脚本、数据与报告
+└── docs/
+    ├── tutorial/            # 主教程
+    ├── adr/                 # 架构决策记录
+    └── interview/           # 简历与面试材料
+```
+
+## 项目边界
+
+第一版只操作 Docker 中的演示业务，不连接真实生产 Kubernetes、数据库或云账户。所有高风险工具必须经过审批、幂等校验与审计。

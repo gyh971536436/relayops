@@ -1,0 +1,195 @@
+package domain
+
+import (
+	"encoding/json"
+	"errors"
+	"time"
+)
+
+var (
+	ErrNotFound     = errors.New("not found")
+	ErrUnauthorized = errors.New("unauthorized")
+	ErrForbidden    = errors.New("forbidden")
+	ErrConflict     = errors.New("conflict")
+	ErrInvalid      = errors.New("invalid input")
+)
+
+type User struct {
+	ID           string    `json:"id"`
+	Email        string    `json:"email"`
+	DisplayName  string    `json:"display_name"`
+	PasswordHash string    `json:"-"`
+	CreatedAt    time.Time `json:"created_at"`
+}
+
+type Incident struct {
+	ID               string     `json:"id"`
+	RoomID           string     `json:"room_id"`
+	Title            string     `json:"title"`
+	Severity         string     `json:"severity"`
+	Status           string     `json:"status"`
+	ServiceName      string     `json:"service_name"`
+	Environment      string     `json:"environment"`
+	AlertFingerprint *string    `json:"alert_fingerprint,omitempty"`
+	CommanderID      *string    `json:"commander_id,omitempty"`
+	Version          int64      `json:"version"`
+	LastSeq          int64      `json:"last_seq"`
+	StartedAt        time.Time  `json:"started_at"`
+	ResolvedAt       *time.Time `json:"resolved_at,omitempty"`
+	CreatedAt        time.Time  `json:"created_at"`
+	UpdatedAt        time.Time  `json:"updated_at"`
+}
+
+type CreateIncidentInput struct {
+	Title            string  `json:"title"`
+	Severity         string  `json:"severity"`
+	ServiceName      string  `json:"service_name"`
+	Environment      string  `json:"environment"`
+	AlertFingerprint *string `json:"alert_fingerprint,omitempty"`
+}
+
+type MessageInput struct {
+	ClientMessageID string `json:"client_message_id"`
+	Content         string `json:"content"`
+}
+
+type RoomEvent struct {
+	ID              string          `json:"event_id"`
+	RoomID          string          `json:"room_id"`
+	RoomSeq         int64           `json:"room_seq"`
+	EventType       string          `json:"event_type"`
+	ActorType       string          `json:"actor_type"`
+	ActorID         *string         `json:"actor_id,omitempty"`
+	ActorName       *string         `json:"actor_name,omitempty"`
+	ClientMessageID *string         `json:"client_message_id,omitempty"`
+	Payload         json.RawMessage `json:"payload"`
+	TraceID         *string         `json:"trace_id,omitempty"`
+	CreatedAt       time.Time       `json:"created_at"`
+}
+
+type AgentRun struct {
+	ID            string          `json:"run_id"`
+	IncidentID    string          `json:"incident_id"`
+	Status        string          `json:"status"`
+	CurrentStep   string          `json:"current_step"`
+	Model         string          `json:"model"`
+	PromptVersion string          `json:"prompt_version"`
+	DeadlineAt    time.Time       `json:"deadline_at"`
+	TokenBudget   int             `json:"token_budget"`
+	StepBudget    int             `json:"step_budget"`
+	Result        json.RawMessage `json:"result,omitempty"`
+	ErrorMessage  *string         `json:"error_message,omitempty"`
+	StartedAt     time.Time       `json:"started_at"`
+	FinishedAt    *time.Time      `json:"finished_at,omitempty"`
+	CreatedAt     time.Time       `json:"created_at"`
+	UpdatedAt     time.Time       `json:"updated_at"`
+}
+
+type AgentStep struct {
+	ID         string          `json:"id"`
+	AgentRunID string          `json:"agent_run_id"`
+	StepKey    string          `json:"step_key"`
+	AgentName  string          `json:"agent_name"`
+	StepType   string          `json:"step_type"`
+	Status     string          `json:"status"`
+	Summary    string          `json:"summary"`
+	Output     json.RawMessage `json:"output"`
+	OccurredAt time.Time       `json:"occurred_at"`
+	CreatedAt  time.Time       `json:"created_at"`
+}
+
+type AgentStepInput struct {
+	StepKey    string          `json:"step_key"`
+	AgentName  string          `json:"agent_name"`
+	StepType   string          `json:"step_type"`
+	Status     string          `json:"status"`
+	Summary    string          `json:"summary"`
+	Output     json.RawMessage `json:"output"`
+	OccurredAt time.Time       `json:"occurred_at"`
+}
+
+type ToolCall struct {
+	ID             string          `json:"tool_call_id"`
+	AgentRunID     string          `json:"agent_run_id"`
+	IncidentID     string          `json:"incident_id"`
+	ToolName       string          `json:"tool_name"`
+	Arguments      json.RawMessage `json:"arguments"`
+	RiskLevel      string          `json:"risk_level"`
+	IdempotencyKey string          `json:"idempotency_key"`
+	Status         string          `json:"status"`
+	Result         json.RawMessage `json:"result,omitempty"`
+	ErrorCode      *string         `json:"error_code,omitempty"`
+	StartedAt      *time.Time      `json:"started_at,omitempty"`
+	FinishedAt     *time.Time      `json:"finished_at,omitempty"`
+	CreatedAt      time.Time       `json:"created_at"`
+	UpdatedAt      time.Time       `json:"updated_at"`
+}
+
+type Approval struct {
+	ID          string     `json:"approval_id"`
+	ToolCallID  string     `json:"tool_call_id"`
+	Status      string     `json:"status"`
+	RequestedBy string     `json:"requested_by"`
+	DecidedBy   *string    `json:"decided_by,omitempty"`
+	Reason      *string    `json:"reason,omitempty"`
+	ExpiresAt   time.Time  `json:"expires_at"`
+	DecidedAt   *time.Time `json:"decided_at,omitempty"`
+	Version     int64      `json:"version"`
+	CreatedAt   time.Time  `json:"created_at"`
+	UpdatedAt   time.Time  `json:"updated_at"`
+}
+
+type Remediation struct {
+	ToolCall ToolCall `json:"tool_call"`
+	Approval Approval `json:"approval"`
+}
+
+type ApprovalDecisionInput struct {
+	Decision        string `json:"decision"`
+	ExpectedVersion int64  `json:"expected_version"`
+	Reason          string `json:"reason"`
+}
+
+type ExecuteToolRequest struct {
+	ToolCallID     string          `json:"tool_call_id"`
+	ToolName       string          `json:"tool_name"`
+	Arguments      json.RawMessage `json:"arguments"`
+	IdempotencyKey string          `json:"idempotency_key"`
+}
+
+type ExecuteToolResult struct {
+	ExecutionID string          `json:"execution_id"`
+	Status      string          `json:"status"`
+	Replayed    bool            `json:"replayed"`
+	Output      json.RawMessage `json:"output"`
+}
+
+var transitions = map[string]map[string]bool{
+	"TRIGGERED":     {"INVESTIGATING": true, "CLOSED": true},
+	"INVESTIGATING": {"MITIGATING": true, "MONITORING": true, "RESOLVED": true, "CLOSED": true},
+	"MITIGATING":    {"INVESTIGATING": true, "MONITORING": true, "RESOLVED": true},
+	"MONITORING":    {"INVESTIGATING": true, "MITIGATING": true, "RESOLVED": true},
+	"RESOLVED":      {"INVESTIGATING": true, "CLOSED": true},
+	"CLOSED":        {},
+}
+
+func CanTransition(from, to string) bool {
+	return transitions[from][to]
+}
+
+func ValidSeverity(value string) bool {
+	switch value {
+	case "SEV1", "SEV2", "SEV3", "SEV4":
+		return true
+	default:
+		return false
+	}
+}
+
+func ValidateIncidentInput(input CreateIncidentInput) error {
+	if len(input.Title) < 3 || len(input.Title) > 200 || !ValidSeverity(input.Severity) ||
+		input.ServiceName == "" || input.Environment == "" {
+		return ErrInvalid
+	}
+	return nil
+}

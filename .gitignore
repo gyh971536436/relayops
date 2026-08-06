@@ -1,0 +1,16 @@
+.DS_Store
+.env
+.env.*
+!.env.example
+*.log
+coverage.out
+dist/
+tmp/
+.idea/
+.vscode/
+node_modules/
+.next/
+.wrangler/
+.venv/
+__pycache__/
+.pytest_cache/

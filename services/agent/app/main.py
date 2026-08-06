@@ -1,0 +1,52 @@
+from __future__ import annotations
+
+import os
+from uuid import UUID
+
+from fastapi import BackgroundTasks, FastAPI, HTTPException, Query, status
+
+from .graph import InvestigationGraph
+from .models import RunView, StartRunRequest, StartVerificationRequest
+from .repository import MemoryRunRepository
+from .reasoner import DeterministicReasoner, OpenAIReasoner
+from .runtime import AgentRuntime
+from .tools import FixtureObservabilitySource, HTTPObservabilitySource, RunbookSearch, ToolRegistry
+from .verification import RecoveryVerifier
+
+
+def create_app(*, runtime: AgentRuntime | None = None) -> FastAPI:
+    mode = os.getenv("AGENT_OBSERVABILITY_MODE", "fixture")
+    source = HTTPObservabilitySource(os.getenv("DEMO_ORDER_BASE_URL", "http://localhost:8090")) if mode == "http" else FixtureObservabilitySource()
+    if runtime is None:
+        reasoner = OpenAIReasoner(os.getenv("OPENAI_MODEL", "")) if os.getenv("AGENT_REASONER_MODE") == "openai" else DeterministicReasoner()
+        runtime = AgentRuntime(InvestigationGraph(ToolRegistry(source, RunbookSearch()), reasoner), MemoryRunRepository())
+    app = FastAPI(title="RelayOps Agent Runtime", version="0.1.0")
+    app.state.runtime = runtime
+    app.state.verifier = RecoveryVerifier(source)
+
+    @app.get("/health/live")
+    async def live() -> dict[str, str]:
+        return {"status": "ok"}
+
+    @app.post("/api/v1/runs", response_model=RunView, status_code=status.HTTP_202_ACCEPTED)
+    async def start_run(request: StartRunRequest, wait: bool = Query(default=False)) -> RunView:
+        if wait:
+            return await app.state.runtime.execute_and_wait(request)
+        return await app.state.runtime.start(request)
+
+    @app.get("/api/v1/runs/{run_id}", response_model=RunView)
+    async def get_run(run_id: UUID) -> RunView:
+        run = await app.state.runtime.get(run_id)
+        if run is None:
+            raise HTTPException(status_code=404, detail="run not found")
+        return run
+
+    @app.post("/api/v1/verifications", status_code=status.HTTP_202_ACCEPTED)
+    async def start_verification(request: StartVerificationRequest, background: BackgroundTasks) -> dict[str, str]:
+        background.add_task(app.state.verifier.verify, request)
+        return {"status": "accepted", "tool_call_id": str(request.tool_call_id)}
+
+    return app
+
+
+app = create_app()

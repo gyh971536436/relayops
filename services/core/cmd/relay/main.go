@@ -1,0 +1,65 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"log/slog"
+	"os"
+	"os/signal"
+	"syscall"
+	"time"
+
+	"github.com/relayops/relayops/services/core/internal/config"
+	"github.com/relayops/relayops/services/core/internal/messaging"
+	"github.com/relayops/relayops/services/core/internal/storage"
+)
+
+func main() {
+	logger := slog.New(slog.NewJSONHandler(os.Stdout, nil))
+	cfg, err := config.Load()
+	if err != nil {
+		logger.Error("configuration error", "error", err)
+		os.Exit(1)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	store, err := storage.Open(ctx, cfg.DatabaseURL)
+	if err != nil {
+		logger.Error("open database", "error", err)
+		os.Exit(1)
+	}
+	defer store.Close()
+	migrations := os.Getenv("MIGRATIONS_DIR")
+	if migrations == "" {
+		migrations = "migrations"
+	}
+	if err = store.Migrate(ctx, migrations); err != nil {
+		logger.Error("migrate database", "error", err)
+		os.Exit(1)
+	}
+	publisher := messaging.NewKafkaPublisher(cfg.KafkaBrokers)
+	defer publisher.Close()
+	relay := messaging.Relay{Repo: store, Publisher: publisher, Worker: "relay-" + os.Getenv("HOSTNAME"), BatchSize: 100, Lease: 30 * time.Second, MaxAttempts: 8}
+	if relay.Worker == "relay-" {
+		relay.Worker = "relay-local"
+	}
+	runCtx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+	ticker := time.NewTicker(500 * time.Millisecond)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-runCtx.Done():
+			return
+		case <-ticker.C:
+			published, retried, runErr := relay.RunOnce(runCtx)
+			if runErr != nil && !errors.Is(runErr, context.Canceled) {
+				logger.Error("outbox relay failed", "error", runErr)
+				continue
+			}
+			if published > 0 || retried > 0 {
+				logger.Info("outbox batch", "published", published, "retried", retried)
+			}
+		}
+	}
+}

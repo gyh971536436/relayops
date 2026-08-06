@@ -1,0 +1,331 @@
+"use client";
+
+import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
+
+const API_BASE = process.env.NEXT_PUBLIC_API_BASE ?? "http://localhost:8080";
+const WS_BASE = process.env.NEXT_PUBLIC_WS_BASE ?? "ws://localhost:8080";
+
+type User = { id: string; email: string; display_name: string };
+type Tokens = { access_token: string; refresh_token: string; expires_at: string; user: User };
+type Incident = {
+  id: string; room_id: string; title: string; severity: string; status: string;
+  service_name: string; environment: string; version: number; last_seq: number;
+  started_at: string; updated_at: string;
+};
+type RoomEvent = {
+  event_id: string; room_id: string; room_seq: number; event_type: string;
+  actor_type: string; actor_name?: string; payload: Record<string, unknown> | string;
+  created_at: string;
+};
+type AgentRun = {
+  run_id: string; incident_id: string; status: string; current_step: string;
+  model: string; prompt_version: string; deadline_at: string; result?: Record<string, unknown>;
+  error_message?: string; started_at: string; finished_at?: string;
+};
+type AgentStep = {
+  id: string; agent_run_id: string; step_key: string; agent_name: string;
+  step_type: string; status: string; summary: string; output: Record<string, unknown>;
+  occurred_at: string;
+};
+type Remediation = {
+  tool_call: { tool_call_id: string; tool_name: string; arguments: Record<string, unknown>; risk_level: string; status: string; result?: Record<string, unknown> };
+  approval: { approval_id: string; status: string; expires_at: string; version: number; reason?: string };
+};
+
+const statusLabel: Record<string, string> = {
+  TRIGGERED: "Triggered", INVESTIGATING: "Investigating", MITIGATING: "Mitigating",
+  MONITORING: "Monitoring", RESOLVED: "Resolved", CLOSED: "Closed",
+};
+
+export function RelayOpsApp() {
+  const [tokens, setTokens] = useState<Tokens | null>(null);
+  const [incidents, setIncidents] = useState<Incident[]>([]);
+  const [selectedID, setSelectedID] = useState<string | null>(null);
+  const [events, setEvents] = useState<RoomEvent[]>([]);
+  const [socketState, setSocketState] = useState<"live" | "connecting" | "offline">("offline");
+  const [error, setError] = useState("");
+  const [showCreate, setShowCreate] = useState(false);
+  const [agentRun, setAgentRun] = useState<AgentRun | null>(null);
+  const [agentSteps, setAgentSteps] = useState<AgentStep[]>([]);
+  const [agentBusy, setAgentBusy] = useState(false);
+  const [remediation, setRemediation] = useState<Remediation | null>(null);
+  const [approvalBusy, setApprovalBusy] = useState(false);
+  const socketRef = useRef<WebSocket | null>(null);
+  const reconnectRef = useRef<number | null>(null);
+  const refreshRef = useRef<Promise<Tokens> | null>(null);
+
+  useEffect(() => {
+    const raw = localStorage.getItem("relayops.tokens");
+    // Browser storage is the external source synchronized by this one-time effect.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    if (raw) { try { setTokens(JSON.parse(raw)); } catch { localStorage.removeItem("relayops.tokens"); } }
+  }, []);
+
+  const refreshSession = useCallback(async (): Promise<Tokens> => {
+    if (!tokens) throw new Error("登录已失效");
+    if (!refreshRef.current) {
+      refreshRef.current = fetch(`${API_BASE}/api/v1/auth/refresh`, {
+        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ refresh_token: tokens.refresh_token }),
+      }).then(async (response) => {
+        const body = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error("登录已过期，请重新登录");
+        localStorage.setItem("relayops.tokens", JSON.stringify(body.data));
+        setTokens(body.data);
+        return body.data as Tokens;
+      }).finally(() => { refreshRef.current = null; });
+    }
+    return refreshRef.current;
+  }, [tokens]);
+
+  const api = useCallback(async <T,>(path: string, init?: RequestInit): Promise<T> => {
+    if (!tokens) throw new Error("请先登录");
+    const request = (accessToken: string) => fetch(`${API_BASE}${path}`, {
+      ...init,
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${accessToken}`, ...(init?.headers ?? {}) },
+    });
+    let response = await request(tokens.access_token);
+    if (response.status === 401) {
+      const renewed = await refreshSession();
+      response = await request(renewed.access_token);
+    }
+    const body = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(body?.error?.message ?? `请求失败 (${response.status})`);
+    return body.data as T;
+  }, [refreshSession, tokens]);
+
+  const loadIncidents = useCallback(async () => {
+    if (!tokens) return;
+    try {
+      const list = await api<Incident[]>("/api/v1/incidents");
+      setIncidents(list);
+      setSelectedID((current) => current ?? list[0]?.id ?? null);
+      setError("");
+    } catch (e) { setError(messageOf(e)); }
+  }, [api, tokens]);
+
+  useEffect(() => {
+    // The async request updates state after I/O completes, not during this effect pass.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    void loadIncidents();
+  }, [loadIncidents]);
+
+  const selected = useMemo(() => incidents.find((item) => item.id === selectedID) ?? null, [incidents, selectedID]);
+  const visibleEvents = useMemo(() => selected ? events.filter((event) => event.room_id === selected.room_id) : [], [events, selected]);
+  const agentActive = agentRun !== null && ["PENDING", "RUNNING", "EXECUTING", "VERIFYING"].includes(agentRun.status);
+
+  const mergeEvents = useCallback((incoming: RoomEvent[]) => {
+    setEvents((current) => {
+      const byID = new Map(current.map((event) => [event.event_id, event]));
+      for (const event of incoming) byID.set(event.event_id, event);
+      return [...byID.values()].sort((a, b) => a.room_seq - b.room_seq);
+    });
+  }, []);
+
+  const loadAgent = useCallback(async () => {
+    if (!tokens || !selected) return;
+    try {
+      const run = await api<AgentRun>(`/api/v1/incidents/${selected.id}/agent-runs/latest`);
+      setAgentRun(run);
+      const steps = await api<AgentStep[]>(`/api/v1/agent-runs/${run.run_id}/steps`);
+      setAgentSteps(steps);
+      try { setRemediation(await api<Remediation>(`/api/v1/incidents/${selected.id}/remediation`)); }
+      catch { setRemediation(null); }
+    } catch {
+      setAgentRun(null);
+      setAgentSteps([]);
+    }
+  }, [api, selected, tokens]);
+
+  useEffect(() => {
+    // Polling is bounded to active runs; WebSocket remains the source of timeline events.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    void loadAgent();
+    if (!agentActive) return;
+    const timer = window.setInterval(() => void loadAgent(), 1000);
+    return () => window.clearInterval(timer);
+  }, [agentActive, loadAgent]);
+
+  useEffect(() => {
+    if (!tokens || !selected) return;
+    let cancelled = false;
+    let attempt = 0;
+    const connect = async () => {
+      setSocketState("connecting");
+      try {
+        const history: RoomEvent[] = [];
+        let cursor = 0;
+        for (;;) {
+          const batch = await api<RoomEvent[]>(`/api/v1/incidents/${selected.id}/events?after_seq=${cursor}&limit=100`);
+          history.push(...batch);
+          if (batch.length < 100) break;
+          cursor = batch[batch.length - 1].room_seq;
+        }
+        if (cancelled) return;
+        mergeEvents(history);
+        const lastSeq = history.at(-1)?.room_seq ?? 0;
+        const url = `${WS_BASE}/ws?token=${encodeURIComponent(tokens.access_token)}&room_id=${selected.room_id}&after_seq=${lastSeq}`;
+        const socket = new WebSocket(url);
+        socketRef.current = socket;
+        socket.onopen = () => { attempt = 0; setSocketState("live"); };
+        socket.onmessage = (message) => {
+          try { mergeEvents([JSON.parse(message.data) as RoomEvent]); } catch { /* malformed server event is ignored */ }
+        };
+        socket.onclose = () => {
+          if (cancelled) return;
+          setSocketState("offline");
+          const delay = Math.min(1000 * 2 ** attempt++, 10000);
+          reconnectRef.current = window.setTimeout(connect, delay);
+        };
+      } catch (e) { setError(messageOf(e)); setSocketState("offline"); }
+    };
+    void connect();
+    return () => {
+      cancelled = true;
+      socketRef.current?.close();
+      if (reconnectRef.current) window.clearTimeout(reconnectRef.current);
+    };
+  }, [api, mergeEvents, selected, tokens]);
+
+  const login = async (email: string, password: string) => {
+    const response = await fetch(`${API_BASE}/api/v1/auth/login`, {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email, password }),
+    });
+    const body = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(body?.error?.message ?? "登录失败");
+    localStorage.setItem("relayops.tokens", JSON.stringify(body.data));
+    setTokens(body.data);
+  };
+
+  const logout = () => { socketRef.current?.close(); localStorage.removeItem("relayops.tokens"); setTokens(null); setIncidents([]); setEvents([]); };
+
+  const sendMessage = async (content: string) => {
+    if (!selected) return;
+    const event = await api<RoomEvent>(`/api/v1/incidents/${selected.id}/messages`, {
+      method: "POST", body: JSON.stringify({ client_message_id: crypto.randomUUID(), content }),
+    });
+    mergeEvents([event]);
+  };
+
+  const createIncident = async (input: Record<string, string>) => {
+    const incident = await api<Incident>("/api/v1/incidents", { method: "POST", body: JSON.stringify(input) });
+    setIncidents((current) => [incident, ...current]); setSelectedID(incident.id); setShowCreate(false);
+  };
+
+  const startInvestigation = async () => {
+    if (!selected || agentBusy) return;
+    setAgentBusy(true);
+    try {
+      let incident = selected;
+      if (selected.status === "TRIGGERED") {
+        incident = await api<Incident>(`/api/v1/incidents/${selected.id}/status`, {
+          method: "PATCH", body: JSON.stringify({ target_status: "INVESTIGATING", expected_version: selected.version }),
+        });
+        setIncidents((items) => items.map((item) => item.id === incident.id ? incident : item));
+      }
+      const run = await api<AgentRun>(`/api/v1/incidents/${incident.id}/agent-runs`, { method: "POST", body: "{}" });
+      setAgentRun(run); setAgentSteps([]);
+    } catch (e) { setError(messageOf(e)); }
+    finally { setAgentBusy(false); }
+  };
+
+  const decideApproval = async (decision: "APPROVED" | "REJECTED") => {
+    if (!remediation || approvalBusy) return;
+    setApprovalBusy(true);
+    try {
+      const updated = await api<Remediation>(`/api/v1/approvals/${remediation.approval.approval_id}/decision`, {
+        method: "POST", body: JSON.stringify({ decision, expected_version: remediation.approval.version, reason: decision === "APPROVED" ? "Operator reviewed evidence and approved staging rollback." : "Operator rejected the proposed action." }),
+      });
+      setRemediation(updated); await loadAgent();
+    } catch (e) { setError(messageOf(e)); }
+    finally { setApprovalBusy(false); }
+  };
+
+  if (!tokens) return <LoginScreen onLogin={login} />;
+
+  return (
+    <main className="app-shell">
+      <aside className="rail">
+        <div className="brand-mark">R</div>
+        <nav aria-label="Primary"><button className="rail-button active" aria-label="Incidents">⌁</button><button className="rail-button" aria-label="Knowledge">⌘</button><button className="rail-button" aria-label="Analytics">⌗</button></nav>
+        <div className="avatar" title={tokens.user.display_name}>{initials(tokens.user.display_name)}</div>
+      </aside>
+
+      <section className="incident-sidebar">
+        <header className="sidebar-header"><div><p className="eyebrow">RELAYOPS</p><h1>Incident command</h1></div><button className="icon-button" onClick={() => setShowCreate(true)} aria-label="Create incident">＋</button></header>
+        <div className="sidebar-filter"><span>Open incidents</span><span className="count-badge">{incidents.filter(i => !["RESOLVED", "CLOSED"].includes(i.status)).length}</span></div>
+        <div className="incident-list">
+          {incidents.map((incident) => <IncidentCard key={incident.id} incident={incident} active={incident.id === selectedID} onClick={() => setSelectedID(incident.id)} />)}
+          {!incidents.length && <div className="empty-card">还没有 Incident。创建一个开始协作。</div>}
+        </div>
+        <footer className="sidebar-footer"><button onClick={logout}>退出演示账号</button><span>{tokens.user.email}</span></footer>
+      </section>
+
+      <section className="workspace">
+        {error && <div className="error-banner">{error}<button onClick={() => setError("")}>×</button></div>}
+        {selected ? <>
+          <header className="workspace-header">
+            <div><div className="title-line"><span className={`severity-dot ${selected.severity.toLowerCase()}`} /> <h2>{selected.title}</h2><span className={`status-pill ${selected.status.toLowerCase()}`}>{statusLabel[selected.status]}</span></div><p>{selected.service_name} <span>·</span> {selected.environment} <span>·</span> started {relativeTime(selected.started_at)}</p></div>
+            <div className="header-actions"><span className={`live-state ${socketState}`}>{socketState === "live" ? "Live" : socketState}</span>{!["RESOLVED", "CLOSED"].includes(selected.status) && !["PENDING", "RUNNING"].includes(agentRun?.status ?? "") && <button className="primary-button" disabled={agentBusy} onClick={startInvestigation}>{agentBusy ? "Starting…" : agentRun ? "Run again" : "Start AI investigation"}</button>}</div>
+          </header>
+
+          <div className="workspace-grid">
+            <section className="timeline-panel">
+              <div className="section-label"><span>Incident timeline</span><span>#{selected.id.slice(0, 8)}</span></div>
+              <div className="timeline-feed">{visibleEvents.map((event) => <EventItem key={event.event_id} event={event} />)}{!visibleEvents.length && <div className="timeline-empty">正在同步事件历史…</div>}</div>
+              <MessageComposer onSend={sendMessage} disabled={socketState === "connecting"} />
+            </section>
+
+            <aside className="context-panel">
+              <section className="context-card summary-card"><p className="eyebrow">CURRENT STATE</p><div className="state-row"><strong>{statusLabel[selected.status]}</strong><span>v{selected.version}</span></div><p>Room sequence <b>{Math.max(selected.last_seq, visibleEvents.at(-1)?.room_seq ?? 0)}</b></p></section>
+              <AgentPanel run={agentRun} steps={agentSteps} />
+              <RemediationPanel remediation={remediation} busy={approvalBusy} onDecision={decideApproval} />
+              <section className="context-card"><h3>Response checklist</h3><ul className="checklist"><li className="done">Incident room created</li><li className={selected.status !== "TRIGGERED" ? "done" : ""}>Investigation acknowledged</li><li className={agentSteps.length > 0 ? "done" : ""}>Evidence collected</li><li className={remediation?.approval.status === "APPROVED" ? "done" : ""}>Mitigation approved</li><li className={agentSteps.some(step => step.step_type === "VERIFICATION" && step.status === "SUCCEEDED") ? "done" : ""}>Recovery verified</li></ul></section>
+              <section className="context-card architecture-note"><p className="eyebrow">DELIVERY MODEL</p><strong>PostgreSQL is the source of truth.</strong><p>WebSocket gives low latency; cursor sync repairs disconnects and slow consumers.</p></section>
+            </aside>
+          </div>
+        </> : <div className="select-empty"><div className="brand-mark large">R</div><h2>Select an incident</h2><p>Choose a room from the left or create a new incident.</p></div>}
+      </section>
+      {showCreate && <CreateIncidentModal onClose={() => setShowCreate(false)} onCreate={createIncident} />}
+    </main>
+  );
+}
+
+function LoginScreen({ onLogin }: { onLogin: (email: string, password: string) => Promise<void> }) {
+  const [email, setEmail] = useState("demo@relayops.local"); const [password, setPassword] = useState("relayops-demo"); const [error, setError] = useState(""); const [busy, setBusy] = useState(false);
+  const submit = async (event: FormEvent) => { event.preventDefault(); setBusy(true); setError(""); try { await onLogin(email, password); } catch (e) { setError(messageOf(e)); } finally { setBusy(false); } };
+  return <main className="login-shell"><section className="login-story"><div className="wordmark"><span className="brand-mark">R</span> RelayOps</div><div className="story-copy"><p className="eyebrow">INCIDENT RESPONSE, EXPLAINED</p><h1>Turn noisy alerts into a shared line of evidence.</h1><p>Realtime collaboration today. Safe, reviewable AI operations next.</p></div><div className="signal-card"><div className="signal-bars"><span/><span/><span/><span/><span/></div><div><strong>order-service recovered</strong><p>Error rate 31.2% → 0.8%</p></div></div></section><section className="login-panel"><form onSubmit={submit}><p className="eyebrow">LOCAL DEMO</p><h2>Enter incident command</h2><p className="muted">Use the seeded account to inspect the Phase 1 collaboration flow.</p><label>Email<input value={email} onChange={(e) => setEmail(e.target.value)} type="email" autoComplete="email" /></label><label>Password<input value={password} onChange={(e) => setPassword(e.target.value)} type="password" autoComplete="current-password" /></label>{error && <p className="form-error">{error}</p>}<button className="primary-button login-button" disabled={busy}>{busy ? "Connecting…" : "Continue to RelayOps"}</button><small>Credentials are local fixtures. Change them before any shared deployment.</small></form></section></main>;
+}
+
+function IncidentCard({ incident, active, onClick }: { incident: Incident; active: boolean; onClick: () => void }) { return <button className={`incident-card ${active ? "active" : ""}`} onClick={onClick}><div className="incident-card-top"><span className={`severity-tag ${incident.severity.toLowerCase()}`}>{incident.severity}</span><time>{relativeTime(incident.updated_at)}</time></div><strong>{incident.title}</strong><p>{incident.service_name} · {incident.environment}</p><div className="incident-card-bottom"><span className={`mini-status ${incident.status.toLowerCase()}`}>{statusLabel[incident.status]}</span><span>seq {incident.last_seq}</span></div></button>; }
+
+function EventItem({ event }: { event: RoomEvent }) {
+  const payload = typeof event.payload === "string" ? safeJSON(event.payload) : event.payload;
+  const isMessage = event.event_type === "message.created";
+  const content = typeof payload?.content === "string" ? payload.content : null;
+  return <article className={`event-item ${isMessage ? "message" : "system"}`}><div className="event-marker">{isMessage ? initials(event.actor_name ?? "U") : event.event_type.includes("status") ? "↗" : "◆"}</div><div className="event-body"><div className="event-meta"><strong>{isMessage ? event.actor_name ?? "Operator" : eventTitle(event)}</strong><span>#{event.room_seq}</span><time>{formatTime(event.created_at)}</time></div>{content ? <p>{content}</p> : <EventPayload event={event} payload={payload} />}</div></article>;
+}
+function EventPayload({ event, payload }: { event: RoomEvent; payload: Record<string, unknown> }) { if (event.event_type === "incident.created") return <p>Incident opened for <b>{String(payload.service_name)}</b> in <b>{String(payload.environment)}</b>.</p>; if (event.event_type === "incident.status_changed") return <p>Status moved from <b>{String(payload.from)}</b> to <b>{String(payload.to)}</b>.</p>; if (event.event_type === "agent.run.started") return <p>Coordinator started parallel investigation with Metrics, Logs, Deploy and Runbook agents.</p>; if (["agent.step.completed", "agent.run.completed", "agent.verification.completed"].includes(event.event_type)) return <p><b>{String(payload.agent_name)}</b>: {String(payload.summary)}</p>; if (event.event_type === "tool.call.proposed") return <p>Remediation Agent proposed <b>{String(payload.tool_name)}</b> ({String(payload.risk_level)}). Execution is blocked pending approval.</p>; if (event.event_type === "approval.requested") return <p>Human approval requested before the proposed side effect.</p>; if (event.event_type === "approval.decided") return <p>Operator decision: <b>{String(payload.decision)}</b>.</p>; if (event.event_type === "tool.call.completed") return <p>Executor completed the registered tool with status <b>{String(payload.status)}</b>.</p>; if (event.event_type === "agent.run.failed") return <p>Agent run failed: {String(payload.error)}</p>; return <pre>{JSON.stringify(payload, null, 2)}</pre>; }
+
+function AgentPanel({ run, steps }: { run: AgentRun | null; steps: AgentStep[] }) {
+  const diagnosis = run?.result ?? null;
+  const evidenceIDs = Array.isArray(diagnosis?.evidence_ids) ? diagnosis.evidence_ids.map(String) : [];
+  return <section className="context-card agent-card"><div className="card-heading"><h3>AI investigator</h3><span className={`agent-status ${(run?.status ?? "idle").toLowerCase()}`}>{run?.status ?? "IDLE"}</span></div>{!run ? <div className="agent-placeholder"><span className="pulse-ring" /><div><strong>Ready for investigation</strong><small>Coordinator + 4 specialist agents</small></div></div> : <><p className="agent-run-meta">{run.model} · {run.current_step}</p><div className="agent-steps">{steps.map((step) => <div className="agent-step" key={step.id}><span className={`step-dot ${step.status.toLowerCase()}`} /><div><strong>{agentLabel(step.agent_name)}</strong><p>{step.summary}</p></div></div>)}{["PENDING", "RUNNING"].includes(run.status) && <div className="agent-step"><span className="step-dot running"/><div><strong>Working</strong><p>Waiting for specialist evidence…</p></div></div>}</div>{diagnosis && <div className="diagnosis-box"><p className="eyebrow">DIAGNOSIS</p><strong>{String(diagnosis.root_cause_hypothesis ?? diagnosis.summary ?? "Investigation completed")}</strong><p>{String(diagnosis.recommended_action ?? "")}</p><div className="confidence-row"><span>Confidence</span><b>{Math.round(Number(diagnosis.confidence ?? 0) * 100)}%</b></div>{evidenceIDs.length > 0 && <div className="evidence-tags">{evidenceIDs.slice(0, 5).map((id) => <span key={id}>{id}</span>)}</div>}</div>}{run.error_message && <p className="form-error">{run.error_message}</p>}</>}</section>;
+}
+
+function RemediationPanel({ remediation, busy, onDecision }: { remediation: Remediation | null; busy: boolean; onDecision: (decision: "APPROVED" | "REJECTED") => Promise<void> }) {
+  if (!remediation) return null;
+  const args = remediation.tool_call.arguments;
+  return <section className="context-card remediation-card"><div className="card-heading"><h3>Remediation approval</h3><span className="risk-badge">{remediation.tool_call.risk_level}</span></div><p className="tool-name">{remediation.tool_call.tool_name}</p><div className="argument-grid"><span>Service</span><b>{String(args.service)}</b><span>Version</span><b>{String(args.expected_current_version)} → {String(args.target_version)}</b><span>Tool status</span><b>{remediation.tool_call.status}</b></div>{remediation.approval.status === "PENDING" ? <><p className="approval-warning">This action changes deployment state. Review the evidence before execution.</p><div className="approval-actions"><button disabled={busy} onClick={() => void onDecision("REJECTED")}>Reject</button><button className="primary-button" disabled={busy} onClick={() => void onDecision("APPROVED")}>{busy ? "Executing…" : "Approve rollback"}</button></div></> : <p className={`decision-result ${remediation.approval.status.toLowerCase()}`}>Decision: {remediation.approval.status}</p>}</section>;
+}
+
+function MessageComposer({ onSend, disabled }: { onSend: (content: string) => Promise<void>; disabled: boolean }) { const [content, setContent] = useState(""); const [busy, setBusy] = useState(false); const submit = async (event: FormEvent) => { event.preventDefault(); const value = content.trim(); if (!value) return; setBusy(true); try { await onSend(value); setContent(""); } finally { setBusy(false); } }; return <form className="composer" onSubmit={submit}><div className="composer-avatar">LC</div><input value={content} onChange={(e) => setContent(e.target.value)} placeholder="Share evidence or coordinate the response…" maxLength={4000} /><button disabled={disabled || busy || !content.trim()} aria-label="Send message">↑</button></form>; }
+
+function CreateIncidentModal({ onClose, onCreate }: { onClose: () => void; onCreate: (input: Record<string, string>) => Promise<void> }) { const [busy, setBusy] = useState(false); const [error, setError] = useState(""); const [fingerprint] = useState(() => `manual:${crypto.randomUUID()}`); const submit = async (event: FormEvent<HTMLFormElement>) => { event.preventDefault(); setBusy(true); setError(""); const data = new FormData(event.currentTarget); try { await onCreate(Object.fromEntries(data.entries()) as Record<string, string>); } catch (e) { setError(messageOf(e)); setBusy(false); } }; return <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}><form className="modal" onSubmit={submit}><div className="modal-heading"><div><p className="eyebrow">NEW RESPONSE</p><h2>Create incident</h2></div><button type="button" onClick={onClose}>×</button></div><label>Title<input name="title" defaultValue="order-service v42 error regression" required minLength={3} maxLength={200}/></label><div className="form-grid"><label>Severity<select name="severity" defaultValue="SEV2"><option>SEV1</option><option>SEV2</option><option>SEV3</option><option>SEV4</option></select></label><label>Environment<select name="environment" defaultValue="staging"><option>staging</option><option>production</option><option>development</option></select></label></div><label>Service<input name="service_name" defaultValue="order-service" required /></label><label>Alert fingerprint<input name="alert_fingerprint" defaultValue={fingerprint} required /></label>{error && <p className="form-error">{error}</p>}<div className="modal-actions"><button type="button" onClick={onClose}>Cancel</button><button className="primary-button" disabled={busy}>{busy ? "Creating…" : "Open incident"}</button></div></form></div>; }
+
+function eventTitle(event: RoomEvent) { return event.event_type === "incident.created" ? "Incident created" : event.event_type === "incident.status_changed" ? "Status updated" : event.event_type === "agent.run.started" ? "AI investigation started" : event.event_type === "agent.run.completed" ? "AI diagnosis completed" : event.event_type === "agent.step.completed" ? "Agent evidence received" : event.event_type; }
+function agentLabel(name: string) { return name === "coordinator" ? "Coordinator" : name === "evidence_aggregator" ? "Evidence aggregator" : `${name[0]?.toUpperCase()}${name.slice(1)} agent`; }
+function safeJSON(raw: string): Record<string, unknown> { try { return JSON.parse(raw); } catch { return { value: raw }; } }
+function messageOf(error: unknown) { return error instanceof Error ? error.message : "Unexpected error"; }
+function initials(name: string) { return name.split(/\s+/).map((part) => part[0]).join("").slice(0, 2).toUpperCase(); }
+function formatTime(value: string) { return new Intl.DateTimeFormat("en", { hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false }).format(new Date(value)); }
+function relativeTime(value: string) { const seconds = Math.max(0, Math.floor((Date.now() - new Date(value).getTime()) / 1000)); if (seconds < 60) return `${seconds}s ago`; if (seconds < 3600) return `${Math.floor(seconds / 60)}m ago`; if (seconds < 86400) return `${Math.floor(seconds / 3600)}h ago`; return `${Math.floor(seconds / 86400)}d ago`; }
