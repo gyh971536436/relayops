@@ -9,37 +9,38 @@ import (
 )
 
 type Config struct {
-	HTTPAddr           string
-	DatabaseURL        string
-	RedisAddr          string
-	RedisPassword      string
-	KafkaBrokers       []string
-	JWTSecret          string
-	AccessTokenTTL     time.Duration
-	RefreshTokenTTL    time.Duration
-	CORSOrigins        []string
-	DemoUserEmail      string
-	DemoUserPassword   string
-	AgentInternalToken string
-	AlertWebhookToken  string
-	ExecutorBaseURL    string
-	ExecutorToken      string
-	DBMaxConns         int
-	DBMinConns         int
-	DBConnectTimeout   time.Duration
-	DBMaxConnLifetime  time.Duration
-	DBMaxConnIdleTime  time.Duration
-	DBHealthCheck      time.Duration
-	RedisPoolSize      int
-	RedisMinIdleConns  int
-	RedisPoolTimeout   time.Duration
-	RedisDialTimeout   time.Duration
-	RedisReadTimeout   time.Duration
-	RedisWriteTimeout  time.Duration
-	InstanceID         string
-	RealtimeChannel    string
-	ExecutionPoll      time.Duration
-	ExecutionLease     time.Duration
+	HTTPAddr            string
+	DatabaseURL         string
+	RedisAddr           string
+	RedisPassword       string
+	KafkaBrokers        []string
+	JWTSecret           string
+	AccessTokenTTL      time.Duration
+	RefreshTokenTTL     time.Duration
+	CORSOrigins         []string
+	DemoUserEmail       string
+	DemoUserPassword    string
+	AgentInternalToken  string
+	AlertWebhookToken   string
+	ExecutorBaseURL     string
+	ExecutorToken       string
+	DBMaxConns          int
+	DBMinConns          int
+	DBConnectTimeout    time.Duration
+	DBMaxConnLifetime   time.Duration
+	DBMaxConnIdleTime   time.Duration
+	DBHealthCheck       time.Duration
+	RedisPoolSize       int
+	RedisMinIdleConns   int
+	RedisPoolTimeout    time.Duration
+	RedisDialTimeout    time.Duration
+	RedisReadTimeout    time.Duration
+	RedisWriteTimeout   time.Duration
+	InstanceID          string
+	RealtimeChannel     string
+	ExecutionPoll       time.Duration
+	ExecutionLease      time.Duration
+	HeartbeatStaleAfter time.Duration
 }
 
 func Load() (Config, error) {
@@ -98,6 +99,10 @@ func Load() (Config, error) {
 	if err != nil {
 		return Config{}, err
 	}
+	heartbeatStaleAfter, err := parseDuration("HEARTBEAT_STALE_AFTER", "30s")
+	if err != nil {
+		return Config{}, err
+	}
 	parseInt := func(key string, fallback int) (int, error) {
 		value, parseErr := strconv.Atoi(env(key, fmt.Sprintf("%d", fallback)))
 		if parseErr != nil {
@@ -123,37 +128,38 @@ func Load() (Config, error) {
 	}
 
 	cfg := Config{
-		HTTPAddr:           env("HTTP_ADDR", ":8080"),
-		DatabaseURL:        env("DATABASE_URL", "postgres://relayops:relayops@localhost:5432/relayops?sslmode=disable"),
-		RedisAddr:          env("REDIS_ADDR", "localhost:6379"),
-		RedisPassword:      os.Getenv("REDIS_PASSWORD"),
-		KafkaBrokers:       splitCSV(env("KAFKA_BROKERS", "localhost:9092")),
-		JWTSecret:          env("JWT_SECRET", "local-development-secret-change-me"),
-		AccessTokenTTL:     accessTTL,
-		RefreshTokenTTL:    refreshTTL,
-		CORSOrigins:        splitCSV(env("CORS_ORIGINS", "http://localhost:3000")),
-		DemoUserEmail:      strings.ToLower(env("DEMO_USER_EMAIL", "demo@relayops.local")),
-		DemoUserPassword:   env("DEMO_USER_PASSWORD", "relayops-demo"),
-		AgentInternalToken: env("AGENT_INTERNAL_TOKEN", "local-agent-callback-secret"),
-		AlertWebhookToken:  env("ALERT_WEBHOOK_TOKEN", "local-alert-webhook-secret"),
-		ExecutorBaseURL:    env("EXECUTOR_BASE_URL", "http://localhost:8070"),
-		ExecutorToken:      env("EXECUTOR_INTERNAL_TOKEN", "local-executor-secret"),
-		DBMaxConns:         dbMaxConns,
-		DBMinConns:         dbMinConns,
-		DBConnectTimeout:   dbConnectTimeout,
-		DBMaxConnLifetime:  dbMaxLifetime,
-		DBMaxConnIdleTime:  dbMaxIdle,
-		DBHealthCheck:      dbHealthCheck,
-		RedisPoolSize:      redisPoolSize,
-		RedisMinIdleConns:  redisMinIdle,
-		RedisPoolTimeout:   redisPoolTimeout,
-		RedisDialTimeout:   redisDialTimeout,
-		RedisReadTimeout:   redisReadTimeout,
-		RedisWriteTimeout:  redisWriteTimeout,
-		InstanceID:         env("INSTANCE_ID", hostname("relayops")),
-		RealtimeChannel:    env("REALTIME_REDIS_CHANNEL", "relayops:room-events:v1"),
-		ExecutionPoll:      executionPoll,
-		ExecutionLease:     executionLease,
+		HTTPAddr:            env("HTTP_ADDR", ":8080"),
+		DatabaseURL:         env("DATABASE_URL", "postgres://relayops:relayops@localhost:5432/relayops?sslmode=disable"),
+		RedisAddr:           env("REDIS_ADDR", "localhost:6379"),
+		RedisPassword:       os.Getenv("REDIS_PASSWORD"),
+		KafkaBrokers:        splitCSV(env("KAFKA_BROKERS", "localhost:9092")),
+		JWTSecret:           env("JWT_SECRET", "local-development-secret-change-me"),
+		AccessTokenTTL:      accessTTL,
+		RefreshTokenTTL:     refreshTTL,
+		CORSOrigins:         splitCSV(env("CORS_ORIGINS", "http://localhost:3000")),
+		DemoUserEmail:       strings.ToLower(env("DEMO_USER_EMAIL", "demo@relayops.local")),
+		DemoUserPassword:    env("DEMO_USER_PASSWORD", "relayops-demo"),
+		AgentInternalToken:  env("AGENT_INTERNAL_TOKEN", "local-agent-callback-secret"),
+		AlertWebhookToken:   env("ALERT_WEBHOOK_TOKEN", "local-alert-webhook-secret"),
+		ExecutorBaseURL:     env("EXECUTOR_BASE_URL", "http://localhost:8070"),
+		ExecutorToken:       env("EXECUTOR_INTERNAL_TOKEN", "local-executor-secret"),
+		DBMaxConns:          dbMaxConns,
+		DBMinConns:          dbMinConns,
+		DBConnectTimeout:    dbConnectTimeout,
+		DBMaxConnLifetime:   dbMaxLifetime,
+		DBMaxConnIdleTime:   dbMaxIdle,
+		DBHealthCheck:       dbHealthCheck,
+		RedisPoolSize:       redisPoolSize,
+		RedisMinIdleConns:   redisMinIdle,
+		RedisPoolTimeout:    redisPoolTimeout,
+		RedisDialTimeout:    redisDialTimeout,
+		RedisReadTimeout:    redisReadTimeout,
+		RedisWriteTimeout:   redisWriteTimeout,
+		InstanceID:          env("INSTANCE_ID", hostname("relayops")),
+		RealtimeChannel:     env("REALTIME_REDIS_CHANNEL", "relayops:room-events:v1"),
+		ExecutionPoll:       executionPoll,
+		ExecutionLease:      executionLease,
+		HeartbeatStaleAfter: heartbeatStaleAfter,
 	}
 	if len(cfg.JWTSecret) < 32 {
 		return Config{}, fmt.Errorf("JWT_SECRET must be at least 32 characters")

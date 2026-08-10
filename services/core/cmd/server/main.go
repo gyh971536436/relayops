@@ -19,6 +19,10 @@ import (
 	"github.com/relayops/relayops/services/core/internal/storage"
 )
 
+type redisHealthChecker struct{ client *redis.Client }
+
+func (r redisHealthChecker) Ping(ctx context.Context) error { return r.client.Ping(ctx).Err() }
+
 func main() {
 	if len(os.Args) > 1 && os.Args[1] == "healthcheck" {
 		healthcheck()
@@ -74,7 +78,7 @@ func main() {
 	bridgeCtx, bridgeCancel := context.WithCancel(context.Background())
 	defer bridgeCancel()
 	go realtimeBridge.Run(bridgeCtx)
-	api := httpapi.New(store, authService, hub, realtime.NewPresence(redisClient, 45*time.Second), cfg.AgentInternalToken, cfg.AlertWebhookToken, demoUser.ID, logger, cfg.CORSOrigins)
+	api := httpapi.New(store, authService, hub, realtime.NewPresence(redisClient, 45*time.Second), redisHealthChecker{client: redisClient}, cfg.AgentInternalToken, cfg.AlertWebhookToken, demoUser.ID, logger, cfg.CORSOrigins)
 	server := &http.Server{Addr: cfg.HTTPAddr, Handler: api.Handler(), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 15 * time.Second, IdleTimeout: 60 * time.Second}
 	go func() {
 		logger.Info("relayops core listening", "addr", cfg.HTTPAddr)
@@ -93,7 +97,7 @@ func main() {
 
 func healthcheck() {
 	client := http.Client{Timeout: 2 * time.Second}
-	resp, err := client.Get("http://127.0.0.1:8080/health/live")
+	resp, err := client.Get("http://127.0.0.1:8080/health/ready")
 	if err != nil || resp.StatusCode != http.StatusOK {
 		fmt.Fprintln(os.Stderr, "unhealthy")
 		os.Exit(1)

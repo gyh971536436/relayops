@@ -18,6 +18,10 @@ import (
 )
 
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == "healthcheck" {
+		healthcheck()
+		return
+	}
 	logger := slog.New(slog.NewJSONHandler(os.Stdout, nil))
 	cfg, err := config.Load()
 	if err != nil {
@@ -52,4 +56,21 @@ func main() {
 	defer stop()
 	logger.Info("execution worker started", "worker_id", instanceID)
 	executionworker.RunWithOptions(runCtx, store, client, hub, logger, executionworker.Options{WorkerID: instanceID, PollInterval: cfg.ExecutionPoll, Lease: cfg.ExecutionLease, BatchSize: 20})
+}
+
+func healthcheck() {
+	cfg, err := config.Load()
+	if err != nil {
+		os.Exit(1)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	store, err := storage.Open(ctx, cfg.DatabaseURL)
+	if err != nil {
+		os.Exit(1)
+	}
+	defer store.Close()
+	if err := store.CheckServiceHeartbeat(ctx, "execution-worker", cfg.HeartbeatStaleAfter); err != nil {
+		os.Exit(1)
+	}
 }

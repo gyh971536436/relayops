@@ -37,14 +37,17 @@ type Server struct {
 	alertToken    string
 	commanderID   string
 	metrics       *telemetry.Metrics
+	redisPinger   RedisPinger
 }
 
-func New(store *storage.Store, authService *auth.Service, hub *realtime.Hub, presence *realtime.Presence, internalToken, alertToken, commanderID string, logger *slog.Logger, origins []string) *Server {
+type RedisPinger interface{ Ping(context.Context) error }
+
+func New(store *storage.Store, authService *auth.Service, hub *realtime.Hub, presence *realtime.Presence, redisPinger RedisPinger, internalToken, alertToken, commanderID string, logger *slog.Logger, origins []string) *Server {
 	allowed := make(map[string]bool)
 	for _, origin := range origins {
 		allowed[origin] = true
 	}
-	s := &Server{store: store, auth: authService, hub: hub, presence: presence, internalToken: internalToken, alertToken: alertToken, commanderID: commanderID, logger: logger, origins: allowed, metrics: telemetry.NewMetrics()}
+	s := &Server{store: store, auth: authService, hub: hub, presence: presence, redisPinger: redisPinger, internalToken: internalToken, alertToken: alertToken, commanderID: commanderID, logger: logger, origins: allowed, metrics: telemetry.NewMetrics()}
 	s.upgrader = websocket.Upgrader{ReadBufferSize: 4096, WriteBufferSize: 4096, CheckOrigin: func(r *http.Request) bool { return len(allowed) == 0 || allowed[r.Header.Get("Origin")] }}
 	return s
 }
@@ -470,11 +473,22 @@ func (s *Server) healthLive(w http.ResponseWriter, _ *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 }
 func (s *Server) healthReady(w http.ResponseWriter, r *http.Request) {
-	if err := s.store.Ping(r.Context()); err != nil {
-		writeError(w, domain.ErrConflict, "database not ready")
+	ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
+	defer cancel()
+	checks := map[string]string{"database": "ok"}
+	if err := s.store.Ping(ctx); err != nil {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]any{"status": "not_ready", "checks": map[string]string{"database": "failed"}})
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]string{"status": "ready"})
+	if s.redisPinger != nil {
+		if err := s.redisPinger.Ping(ctx); err != nil {
+			checks["redis"] = "failed"
+			writeJSON(w, http.StatusServiceUnavailable, map[string]any{"status": "not_ready", "checks": checks})
+			return
+		}
+		checks["redis"] = "ok"
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"status": "ready", "checks": checks})
 }
 
 func (s *Server) login(w http.ResponseWriter, r *http.Request) {

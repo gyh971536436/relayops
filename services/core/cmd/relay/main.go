@@ -15,6 +15,10 @@ import (
 )
 
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == "healthcheck" {
+		healthcheck()
+		return
+	}
 	logger := slog.New(slog.NewJSONHandler(os.Stdout, nil))
 	cfg, err := config.Load()
 	if err != nil {
@@ -52,6 +56,11 @@ func main() {
 		case <-runCtx.Done():
 			return
 		case <-ticker.C:
+			heartbeatCtx, heartbeatCancel := context.WithTimeout(runCtx, 3*time.Second)
+			if heartbeatErr := store.UpsertHeartbeat(heartbeatCtx, "outbox-relay", relay.Worker, "RUNNING", map[string]any{"batch_size": relay.BatchSize}); heartbeatErr != nil {
+				logger.Warn("outbox relay heartbeat failed", "error", heartbeatErr)
+			}
+			heartbeatCancel()
 			published, retried, runErr := relay.RunOnce(runCtx)
 			if runErr != nil && !errors.Is(runErr, context.Canceled) {
 				logger.Error("outbox relay failed", "error", runErr)
@@ -61,5 +70,22 @@ func main() {
 				logger.Info("outbox batch", "published", published, "retried", retried)
 			}
 		}
+	}
+}
+
+func healthcheck() {
+	cfg, err := config.Load()
+	if err != nil {
+		os.Exit(1)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	store, err := storage.Open(ctx, cfg.DatabaseURL)
+	if err != nil {
+		os.Exit(1)
+	}
+	defer store.Close()
+	if err := store.CheckServiceHeartbeat(ctx, "outbox-relay", 30*time.Second); err != nil {
+		os.Exit(1)
 	}
 }

@@ -13,14 +13,15 @@ import (
 type Publisher interface{ Publish(domain.RoomEvent) }
 
 type Options struct {
-	WorkerID     string
-	PollInterval time.Duration
-	Lease        time.Duration
-	BatchSize    int
+	WorkerID          string
+	PollInterval      time.Duration
+	Lease             time.Duration
+	BatchSize         int
+	HeartbeatInterval time.Duration
 }
 
 func Run(ctx context.Context, store *storage.Store, client *executorclient.Client, publisher Publisher, logger *slog.Logger) {
-	RunWithOptions(ctx, store, client, publisher, logger, Options{WorkerID: "core-execution-worker", PollInterval: time.Second, Lease: 30 * time.Second, BatchSize: 20})
+	RunWithOptions(ctx, store, client, publisher, logger, Options{WorkerID: "core-execution-worker", PollInterval: time.Second, Lease: 30 * time.Second, BatchSize: 20, HeartbeatInterval: 10 * time.Second})
 }
 
 func RunWithOptions(ctx context.Context, store *storage.Store, client *executorclient.Client, publisher Publisher, logger *slog.Logger, options Options) {
@@ -36,11 +37,44 @@ func RunWithOptions(ctx context.Context, store *storage.Store, client *executorc
 	if options.BatchSize < 1 || options.BatchSize > 100 {
 		options.BatchSize = 20
 	}
+	if options.HeartbeatInterval < time.Second {
+		options.HeartbeatInterval = 10 * time.Second
+	}
+	heartbeat := func() {
+		heartbeatCtx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		defer cancel()
+		if err := store.UpsertHeartbeat(heartbeatCtx, "execution-worker", options.WorkerID, "RUNNING", map[string]any{"poll_interval": options.PollInterval.String(), "lease": options.Lease.String()}); err != nil {
+			logger.Warn("execution worker heartbeat failed", "error", err)
+		}
+	}
+	heartbeat()
+	heartbeatCtx, heartbeatCancel := context.WithCancel(ctx)
+	heartbeatDone := make(chan struct{})
+	go func() {
+		defer close(heartbeatDone)
+		ticker := time.NewTicker(options.HeartbeatInterval)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-heartbeatCtx.Done():
+				return
+			case <-ticker.C:
+				heartbeat()
+			}
+		}
+	}()
+	defer func() {
+		heartbeatCancel()
+		<-heartbeatDone
+	}()
 	ticker := time.NewTicker(options.PollInterval)
 	defer ticker.Stop()
 	for {
 		select {
 		case <-ctx.Done():
+			shutdownCtx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+			_ = store.UpsertHeartbeat(shutdownCtx, "execution-worker", options.WorkerID, "STOPPING", nil)
+			cancel()
 			return
 		case <-ticker.C:
 			expiredEvents, reapErr := store.ReapExpiredExecutionTasks(ctx, options.BatchSize)
