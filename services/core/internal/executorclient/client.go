@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"strings"
 	"time"
@@ -29,7 +30,12 @@ func (e *RetryableError) Error() string      { return "executor retryable error:
 func (e *PermanentError) Error() string      { return "executor rejected execution: " + e.Cause.Error() }
 
 func New(baseURL, token string) *Client {
-	return &Client{baseURL: strings.TrimRight(baseURL, "/"), token: token, http: &http.Client{Timeout: 8 * time.Second}}
+	transport := &http.Transport{
+		Proxy: http.ProxyFromEnvironment, DialContext: (&net.Dialer{Timeout: 3 * time.Second, KeepAlive: 30 * time.Second}).DialContext,
+		MaxIdleConns: 100, MaxIdleConnsPerHost: 20, IdleConnTimeout: 90 * time.Second, TLSHandshakeTimeout: 3 * time.Second,
+		ExpectContinueTimeout: time.Second, ForceAttemptHTTP2: true,
+	}
+	return &Client{baseURL: strings.TrimRight(baseURL, "/"), token: token, http: &http.Client{Timeout: 8 * time.Second, Transport: transport}}
 }
 
 func (c *Client) Execute(ctx context.Context, request domain.ExecuteToolRequest) (domain.ExecuteToolResult, error) {

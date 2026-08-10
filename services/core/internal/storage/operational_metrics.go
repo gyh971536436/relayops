@@ -18,5 +18,6 @@ func (s *Store) PrometheusSnapshot(ctx context.Context) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return fmt.Sprintf("# TYPE relayops_outbox_backlog gauge\nrelayops_outbox_backlog %d\nrelayops_outbox_oldest_age_seconds %.3f\nrelayops_agent_tasks_active %d\nrelayops_agent_tasks_dead %d\nrelayops_execution_tasks_active %d\nrelayops_execution_unknown_outcome %d\n", outbox, oldest, agentPending, agentDead, executionPending, executionUnknown), nil
+	pool := s.pool.Stat()
+	return fmt.Sprintf("# TYPE relayops_outbox_backlog gauge\nrelayops_outbox_backlog %d\nrelayops_outbox_oldest_age_seconds %.3f\nrelayops_agent_tasks_active %d\nrelayops_agent_tasks_dead %d\nrelayops_execution_tasks_active %d\nrelayops_execution_unknown_outcome %d\n# TYPE relayops_db_pool_connections gauge\nrelayops_db_pool_connections{state=\"acquired\"} %d\nrelayops_db_pool_connections{state=\"idle\"} %d\nrelayops_db_pool_connections{state=\"total\"} %d\nrelayops_db_pool_max_connections %d\nrelayops_db_pool_empty_acquire_total %d\nrelayops_db_pool_canceled_acquire_total %d\n", outbox, oldest, agentPending, agentDead, executionPending, executionUnknown, pool.AcquiredConns(), pool.IdleConns(), pool.TotalConns(), pool.MaxConns(), pool.EmptyAcquireCount(), pool.CanceledAcquireCount()), nil
 }

@@ -24,12 +24,18 @@ class HTTPObservabilitySource:
     def __init__(self, base_url: str, timeout: float = 4.0) -> None:
         self.base_url = base_url.rstrip("/")
         self.timeout = timeout
+        self.client = httpx.AsyncClient(
+            timeout=httpx.Timeout(timeout),
+            limits=httpx.Limits(max_connections=50, max_keepalive_connections=20, keepalive_expiry=30.0),
+        )
 
     async def _get(self, path: str, incident: IncidentContext) -> list[Evidence]:
-        async with httpx.AsyncClient(timeout=self.timeout) as client:
-            response = await client.get(f"{self.base_url}{path}", params={"service": incident.service_name})
-            response.raise_for_status()
-            return [Evidence.model_validate(item) for item in response.json()["data"]]
+        response = await self.client.get(f"{self.base_url}{path}", params={"service": incident.service_name})
+        response.raise_for_status()
+        return [Evidence.model_validate(item) for item in response.json()["data"]]
+
+    async def close(self) -> None:
+        await self.client.aclose()
 
     async def metrics(self, incident: IncidentContext) -> list[Evidence]:
         return await self._get("/api/observability/metrics", incident)

@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -45,7 +46,8 @@ type storedResult struct {
 }
 
 func newServer(token, demoURL, demoToken string) *server {
-	return &server{token: token, demoURL: strings.TrimRight(demoURL, "/"), demoToken: demoToken, http: &http.Client{Timeout: 5 * time.Second}, results: make(map[string]storedResult)}
+	transport := &http.Transport{Proxy: http.ProxyFromEnvironment, DialContext: (&net.Dialer{Timeout: 3 * time.Second, KeepAlive: 30 * time.Second}).DialContext, MaxIdleConns: 100, MaxIdleConnsPerHost: 20, IdleConnTimeout: 90 * time.Second, TLSHandshakeTimeout: 3 * time.Second, ForceAttemptHTTP2: true}
+	return &server{token: token, demoURL: strings.TrimRight(demoURL, "/"), demoToken: demoToken, http: &http.Client{Timeout: 5 * time.Second, Transport: transport}, results: make(map[string]storedResult)}
 }
 
 func newPersistentServer(token, demoURL, demoToken, stateFile string) (*server, error) {

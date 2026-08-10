@@ -3,6 +3,7 @@ package config
 import (
 	"fmt"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -23,6 +24,22 @@ type Config struct {
 	AlertWebhookToken  string
 	ExecutorBaseURL    string
 	ExecutorToken      string
+	DBMaxConns         int
+	DBMinConns         int
+	DBConnectTimeout   time.Duration
+	DBMaxConnLifetime  time.Duration
+	DBMaxConnIdleTime  time.Duration
+	DBHealthCheck      time.Duration
+	RedisPoolSize      int
+	RedisMinIdleConns  int
+	RedisPoolTimeout   time.Duration
+	RedisDialTimeout   time.Duration
+	RedisReadTimeout   time.Duration
+	RedisWriteTimeout  time.Duration
+	InstanceID         string
+	RealtimeChannel    string
+	ExecutionPoll      time.Duration
+	ExecutionLease     time.Duration
 }
 
 func Load() (Config, error) {
@@ -33,6 +50,76 @@ func Load() (Config, error) {
 	refreshTTL, err := time.ParseDuration(env("REFRESH_TOKEN_TTL", "168h"))
 	if err != nil {
 		return Config{}, fmt.Errorf("parse REFRESH_TOKEN_TTL: %w", err)
+	}
+	parseDuration := func(key, fallback string) (time.Duration, error) {
+		value, parseErr := time.ParseDuration(env(key, fallback))
+		if parseErr != nil {
+			return 0, fmt.Errorf("parse %s: %w", key, parseErr)
+		}
+		return value, nil
+	}
+	dbConnectTimeout, err := parseDuration("DB_CONNECT_TIMEOUT", "5s")
+	if err != nil {
+		return Config{}, err
+	}
+	dbMaxLifetime, err := parseDuration("DB_MAX_CONN_LIFETIME", "30m")
+	if err != nil {
+		return Config{}, err
+	}
+	dbMaxIdle, err := parseDuration("DB_MAX_CONN_IDLE_TIME", "5m")
+	if err != nil {
+		return Config{}, err
+	}
+	dbHealthCheck, err := parseDuration("DB_HEALTH_CHECK_PERIOD", "30s")
+	if err != nil {
+		return Config{}, err
+	}
+	redisPoolTimeout, err := parseDuration("REDIS_POOL_TIMEOUT", "4s")
+	if err != nil {
+		return Config{}, err
+	}
+	redisDialTimeout, err := parseDuration("REDIS_DIAL_TIMEOUT", "5s")
+	if err != nil {
+		return Config{}, err
+	}
+	redisReadTimeout, err := parseDuration("REDIS_READ_TIMEOUT", "3s")
+	if err != nil {
+		return Config{}, err
+	}
+	redisWriteTimeout, err := parseDuration("REDIS_WRITE_TIMEOUT", "3s")
+	if err != nil {
+		return Config{}, err
+	}
+	executionPoll, err := parseDuration("EXECUTION_POLL_INTERVAL", "500ms")
+	if err != nil {
+		return Config{}, err
+	}
+	executionLease, err := parseDuration("EXECUTION_LEASE", "30s")
+	if err != nil {
+		return Config{}, err
+	}
+	parseInt := func(key string, fallback int) (int, error) {
+		value, parseErr := strconv.Atoi(env(key, fmt.Sprintf("%d", fallback)))
+		if parseErr != nil {
+			return 0, fmt.Errorf("parse %s: %w", key, parseErr)
+		}
+		return value, nil
+	}
+	dbMaxConns, err := parseInt("DB_MAX_CONNS", 20)
+	if err != nil {
+		return Config{}, err
+	}
+	dbMinConns, err := parseInt("DB_MIN_CONNS", 2)
+	if err != nil {
+		return Config{}, err
+	}
+	redisPoolSize, err := parseInt("REDIS_POOL_SIZE", 20)
+	if err != nil {
+		return Config{}, err
+	}
+	redisMinIdle, err := parseInt("REDIS_MIN_IDLE_CONNS", 2)
+	if err != nil {
+		return Config{}, err
 	}
 
 	cfg := Config{
@@ -51,9 +138,31 @@ func Load() (Config, error) {
 		AlertWebhookToken:  env("ALERT_WEBHOOK_TOKEN", "local-alert-webhook-secret"),
 		ExecutorBaseURL:    env("EXECUTOR_BASE_URL", "http://localhost:8070"),
 		ExecutorToken:      env("EXECUTOR_INTERNAL_TOKEN", "local-executor-secret"),
+		DBMaxConns:         dbMaxConns,
+		DBMinConns:         dbMinConns,
+		DBConnectTimeout:   dbConnectTimeout,
+		DBMaxConnLifetime:  dbMaxLifetime,
+		DBMaxConnIdleTime:  dbMaxIdle,
+		DBHealthCheck:      dbHealthCheck,
+		RedisPoolSize:      redisPoolSize,
+		RedisMinIdleConns:  redisMinIdle,
+		RedisPoolTimeout:   redisPoolTimeout,
+		RedisDialTimeout:   redisDialTimeout,
+		RedisReadTimeout:   redisReadTimeout,
+		RedisWriteTimeout:  redisWriteTimeout,
+		InstanceID:         env("INSTANCE_ID", hostname("relayops")),
+		RealtimeChannel:    env("REALTIME_REDIS_CHANNEL", "relayops:room-events:v1"),
+		ExecutionPoll:      executionPoll,
+		ExecutionLease:     executionLease,
 	}
 	if len(cfg.JWTSecret) < 32 {
 		return Config{}, fmt.Errorf("JWT_SECRET must be at least 32 characters")
+	}
+	if cfg.DBMaxConns < 1 || cfg.DBMinConns < 0 || cfg.DBMinConns > cfg.DBMaxConns {
+		return Config{}, fmt.Errorf("invalid database pool bounds")
+	}
+	if cfg.RedisPoolSize < 1 || cfg.RedisMinIdleConns < 0 || cfg.RedisMinIdleConns > cfg.RedisPoolSize {
+		return Config{}, fmt.Errorf("invalid redis pool bounds")
 	}
 	return cfg, nil
 }
@@ -73,4 +182,12 @@ func splitCSV(value string) []string {
 		}
 	}
 	return values
+}
+
+func hostname(fallback string) string {
+	value, err := os.Hostname()
+	if err != nil || strings.TrimSpace(value) == "" {
+		return fallback
+	}
+	return value
 }

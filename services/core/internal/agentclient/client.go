@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net"
 	"net/http"
 	"strings"
 	"time"
@@ -18,7 +19,8 @@ type Client struct {
 }
 
 func New(baseURL, callbackBaseURL, token string) *Client {
-	return &Client{baseURL: strings.TrimRight(baseURL, "/"), callbackBaseURL: strings.TrimRight(callbackBaseURL, "/"), token: token, http: &http.Client{Timeout: 5 * time.Second}}
+	transport := &http.Transport{Proxy: http.ProxyFromEnvironment, DialContext: (&net.Dialer{Timeout: 3 * time.Second, KeepAlive: 30 * time.Second}).DialContext, MaxIdleConns: 100, MaxIdleConnsPerHost: 20, IdleConnTimeout: 90 * time.Second, TLSHandshakeTimeout: 3 * time.Second, ForceAttemptHTTP2: true}
+	return &Client{baseURL: strings.TrimRight(baseURL, "/"), callbackBaseURL: strings.TrimRight(callbackBaseURL, "/"), token: token, http: &http.Client{Timeout: 5 * time.Second, Transport: transport}}
 }
 
 func (c *Client) Start(ctx context.Context, run domain.AgentRun, incident domain.Incident) error {

@@ -451,12 +451,14 @@ func (s *Server) decideApproval(w http.ResponseWriter, r *http.Request) {
 	if !decodeJSON(w, r, &input) {
 		return
 	}
-	value, event, err := s.store.DecideApproval(r.Context(), currentUser(r).ID, r.PathValue("approvalID"), input)
+	value, events, err := s.store.DecideApproval(r.Context(), currentUser(r).ID, r.PathValue("approvalID"), input)
 	if err != nil {
 		writeError(w, err, "approval decision rejected")
 		return
 	}
-	s.hub.Publish(event)
+	for _, event := range events {
+		s.hub.Publish(event)
+	}
 	if value.Approval.Status == "REJECTED" {
 		writeJSON(w, http.StatusOK, map[string]any{"data": value})
 		return

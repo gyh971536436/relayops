@@ -66,6 +66,9 @@ def create_app(*, runtime: AgentRuntime | None = None, worker: AgentWorker | Non
                 await asyncio.gather(worker_task, return_exceptions=True)
             if worker is not None:
                 await worker.close()
+            close_source = getattr(source, "close", None)
+            if close_source is not None:
+                await close_source()
 
     app = FastAPI(title="RelayOps Agent Runtime", version="0.2.0", lifespan=lifespan)
     app.state.runtime = runtime

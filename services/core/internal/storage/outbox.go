@@ -85,11 +85,11 @@ func (s *Store) MarkOutboxRetry(ctx context.Context, worker, id string, cause er
 		cause = fmt.Errorf("unknown publish error")
 	}
 	// The retry decision is atomic if two relay instances race after a lease
-	// expires. A short fixed delay keeps the first implementation predictable;
-	// production can replace it with exponential backoff without changing the API.
+	// expires. Backoff is capped at 60 seconds so a broker outage cannot create a
+	// hot retry loop while recovery still remains prompt for incident events.
 	_, err := s.pool.Exec(ctx, `UPDATE outbox_messages SET
 		status=CASE WHEN attempts >= $3 THEN 'DEAD' ELSE $4 END,
-		available_at=now() + interval '5 seconds',
+		available_at=now() + make_interval(secs => LEAST(60, power(2,GREATEST(attempts-1,0))::int)),
 		last_error=$5, locked_by=NULL, locked_at=NULL
 		WHERE id=$1 AND locked_by=$2`, id, worker, maxAttempts, status, cause.Error())
 	return err

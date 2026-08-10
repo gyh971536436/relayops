@@ -26,6 +26,8 @@ Phase 1～6 已实现：Go 实时协作 Core、PostgreSQL/Redis、Transactional 
 - [Phase 11 Agent Trace 与可观测性](docs/PHASE11.md)
 - [Phase 12 Feedback 与受控演进](docs/PHASE12.md)
 - [Phase 13 安全异步执行与 RBAC](docs/PHASE13.md)
+- [后端升级 Phase 5：异步执行与恢复](docs/backend-upgrades/PHASE5-异步执行与恢复.md)
+- [后端升级 Phase 7：连接池与水平扩展](docs/backend-upgrades/PHASE7-连接池与水平扩展.md)
 - [简历与面试准备资料](docs/interview/README.md)
 - [Phase 1 架构边界](docs/adr/001-phase-1-boundaries.md)
 - [层级式多 Agent 架构决策](docs/adr/002-hierarchical-multi-agent.md)

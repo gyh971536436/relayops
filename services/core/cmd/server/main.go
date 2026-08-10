@@ -14,8 +14,6 @@ import (
 	"github.com/redis/go-redis/v9"
 	"github.com/relayops/relayops/services/core/internal/auth"
 	"github.com/relayops/relayops/services/core/internal/config"
-	"github.com/relayops/relayops/services/core/internal/executionworker"
-	"github.com/relayops/relayops/services/core/internal/executorclient"
 	"github.com/relayops/relayops/services/core/internal/httpapi"
 	"github.com/relayops/relayops/services/core/internal/realtime"
 	"github.com/relayops/relayops/services/core/internal/storage"
@@ -35,7 +33,10 @@ func main() {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
-	store, err := storage.Open(ctx, cfg.DatabaseURL)
+	store, err := storage.OpenWithPoolConfig(ctx, cfg.DatabaseURL, storage.PoolConfig{
+		MaxConns: int32(cfg.DBMaxConns), MinConns: int32(cfg.DBMinConns), ConnectTimeout: cfg.DBConnectTimeout,
+		MaxConnLifetime: cfg.DBMaxConnLifetime, MaxConnIdleTime: cfg.DBMaxConnIdleTime, HealthCheckPeriod: cfg.DBHealthCheck,
+	})
 	if err != nil {
 		logger.Error("open database", "error", err)
 		os.Exit(1)
@@ -57,19 +58,23 @@ func main() {
 	if err == nil {
 		_ = store.EnsureDemoIncident(ctx, demoUser.ID)
 	}
-	redisClient := redis.NewClient(&redis.Options{Addr: cfg.RedisAddr, Password: cfg.RedisPassword})
+	redisClient := redis.NewClient(&redis.Options{
+		Addr: cfg.RedisAddr, Password: cfg.RedisPassword, PoolSize: cfg.RedisPoolSize, MinIdleConns: cfg.RedisMinIdleConns,
+		PoolTimeout: cfg.RedisPoolTimeout, DialTimeout: cfg.RedisDialTimeout, ReadTimeout: cfg.RedisReadTimeout, WriteTimeout: cfg.RedisWriteTimeout,
+	})
 	defer redisClient.Close()
 	if err = redisClient.Ping(ctx).Err(); err != nil {
 		logger.Error("connect redis", "error", err)
 		os.Exit(1)
 	}
 	authService := auth.New(store, cfg.JWTSecret, cfg.AccessTokenTTL, cfg.RefreshTokenTTL)
-	executorClient := executorclient.New(cfg.ExecutorBaseURL, cfg.ExecutorToken)
 	hub := realtime.NewHub()
+	realtimeBridge := realtime.NewRedisBroadcaster(redisClient, hub, cfg.RealtimeChannel, cfg.InstanceID, logger)
+	hub.SetBroadcaster(realtimeBridge)
+	bridgeCtx, bridgeCancel := context.WithCancel(context.Background())
+	defer bridgeCancel()
+	go realtimeBridge.Run(bridgeCtx)
 	api := httpapi.New(store, authService, hub, realtime.NewPresence(redisClient, 45*time.Second), cfg.AgentInternalToken, cfg.AlertWebhookToken, demoUser.ID, logger, cfg.CORSOrigins)
-	workerCtx, workerCancel := context.WithCancel(context.Background())
-	defer workerCancel()
-	go executionworker.Run(workerCtx, store, executorClient, hub, logger)
 	server := &http.Server{Addr: cfg.HTTPAddr, Handler: api.Handler(), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 15 * time.Second, IdleTimeout: 60 * time.Second}
 	go func() {
 		logger.Info("relayops core listening", "addr", cfg.HTTPAddr)

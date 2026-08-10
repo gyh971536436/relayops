@@ -1,11 +1,19 @@
 package realtime
 
 import (
+	"context"
 	"testing"
 	"time"
 
 	"github.com/relayops/relayops/services/core/internal/domain"
 )
+
+type recordingBroadcaster struct{ events []domain.RoomEvent }
+
+func (b *recordingBroadcaster) Publish(_ context.Context, event domain.RoomEvent) error {
+	b.events = append(b.events, event)
+	return nil
+}
 
 func TestHubPublishesAndUnsubscribes(t *testing.T) {
 	h := NewHub()
@@ -35,5 +43,24 @@ func TestSlowSubscriberIsEvicted(t *testing.T) {
 	case <-s.Done:
 	case <-time.After(time.Second):
 		t.Fatal("slow subscriber not evicted")
+	}
+}
+
+func TestRemoteEventDoesNotLoopBackToBroadcaster(t *testing.T) {
+	h := NewHub()
+	remote := &recordingBroadcaster{}
+	h.SetBroadcaster(remote)
+	s := h.Subscribe("room-1")
+	h.PublishRemote(domain.RoomEvent{ID: "e-1", RoomID: "room-1", RoomSeq: 1})
+	if len(remote.events) != 0 {
+		t.Fatal("remote event was republished")
+	}
+	select {
+	case event := <-s.Events:
+		if event.ID != "e-1" {
+			t.Fatal("wrong event")
+		}
+	default:
+		t.Fatal("remote event not delivered")
 	}
 }

@@ -12,23 +12,45 @@ import (
 
 type Publisher interface{ Publish(domain.RoomEvent) }
 
+type Options struct {
+	WorkerID     string
+	PollInterval time.Duration
+	Lease        time.Duration
+	BatchSize    int
+}
+
 func Run(ctx context.Context, store *storage.Store, client *executorclient.Client, publisher Publisher, logger *slog.Logger) {
-	ticker := time.NewTicker(time.Second)
+	RunWithOptions(ctx, store, client, publisher, logger, Options{WorkerID: "core-execution-worker", PollInterval: time.Second, Lease: 30 * time.Second, BatchSize: 20})
+}
+
+func RunWithOptions(ctx context.Context, store *storage.Store, client *executorclient.Client, publisher Publisher, logger *slog.Logger, options Options) {
+	if options.WorkerID == "" {
+		options.WorkerID = "execution-worker"
+	}
+	if options.PollInterval < 100*time.Millisecond {
+		options.PollInterval = 500 * time.Millisecond
+	}
+	if options.Lease < 5*time.Second {
+		options.Lease = 30 * time.Second
+	}
+	if options.BatchSize < 1 || options.BatchSize > 100 {
+		options.BatchSize = 20
+	}
+	ticker := time.NewTicker(options.PollInterval)
 	defer ticker.Stop()
-	worker := "core-execution-worker"
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-			expiredEvents, reapErr := store.ReapExpiredExecutionTasks(ctx, 20)
+			expiredEvents, reapErr := store.ReapExpiredExecutionTasks(ctx, options.BatchSize)
 			if reapErr != nil {
 				logger.Error("reap expired execution tasks", "error", reapErr)
 			}
 			for _, event := range expiredEvents {
 				publisher.Publish(event)
 			}
-			task, err := store.ClaimExecutionTask(ctx, worker, 30*time.Second)
+			task, err := store.ClaimExecutionTask(ctx, options.WorkerID, options.Lease)
 			if err == nil {
 				result, executeErr := client.Execute(ctx, task.Request)
 				outcome := domain.ExecutionOutcome{Result: result}
@@ -42,7 +64,7 @@ func Run(ctx context.Context, store *storage.Store, client *executorclient.Clien
 					}
 					outcome.Error = executeErr.Error()
 				}
-				event, completeErr := store.CompleteExecutionTask(ctx, worker, task.ID, outcome)
+				event, completeErr := store.CompleteExecutionTask(ctx, options.WorkerID, task.ID, outcome)
 				if completeErr != nil {
 					logger.Error("complete execution task", "error", completeErr)
 				} else if event != nil {
@@ -51,14 +73,32 @@ func Run(ctx context.Context, store *storage.Store, client *executorclient.Clien
 			} else if !errors.Is(err, domain.ErrNotFound) {
 				logger.Error("claim execution task", "error", err)
 			}
-			unknown, _ := store.ListUnknownExecutions(ctx, 10)
+			unknown, listErr := store.ListUnknownExecutions(ctx, options.BatchSize)
+			if listErr != nil {
+				logger.Error("list unknown executions", "error", listErr)
+				continue
+			}
 			for _, item := range unknown {
 				result, found, lookupErr := client.Lookup(ctx, item.Request.IdempotencyKey)
-				if lookupErr == nil {
-					event, resolveErr := store.ResolveUnknownExecution(ctx, item.ID, result, found)
-					if resolveErr == nil && event != nil {
-						publisher.Publish(*event)
+				if lookupErr != nil {
+					logger.Warn("reconcile execution", "task_id", item.ID, "error", lookupErr)
+					if deferErr := store.DeferUnknownExecution(ctx, item.ID, 5*time.Second, lookupErr); deferErr != nil {
+						logger.Error("defer reconciliation", "task_id", item.ID, "error", deferErr)
 					}
+					continue
+				}
+				var event *domain.RoomEvent
+				var resolveErr error
+				if found {
+					event, resolveErr = store.ResolveUnknownExecution(ctx, item.ID, result, true)
+				} else {
+					event, resolveErr = store.RequeueUnknownExecution(ctx, item.ID)
+				}
+				if resolveErr != nil && !errors.Is(resolveErr, domain.ErrConflict) {
+					logger.Error("resolve unknown execution", "task_id", item.ID, "error", resolveErr)
+				}
+				if resolveErr == nil && event != nil {
+					publisher.Publish(*event)
 				}
 			}
 		}

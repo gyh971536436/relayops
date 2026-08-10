@@ -19,14 +19,32 @@ import (
 
 type Store struct{ pool *pgxpool.Pool }
 
+type PoolConfig struct {
+	MaxConns, MinConns                                                  int32
+	ConnectTimeout, MaxConnLifetime, MaxConnIdleTime, HealthCheckPeriod time.Duration
+}
+
 func Open(ctx context.Context, databaseURL string) (*Store, error) {
+	return OpenWithPoolConfig(ctx, databaseURL, PoolConfig{MaxConns: 20, MinConns: 2, ConnectTimeout: 5 * time.Second, MaxConnLifetime: 30 * time.Minute, MaxConnIdleTime: 5 * time.Minute, HealthCheckPeriod: 30 * time.Second})
+}
+
+func OpenWithPoolConfig(ctx context.Context, databaseURL string, settings PoolConfig) (*Store, error) {
 	config, err := pgxpool.ParseConfig(databaseURL)
 	if err != nil {
 		return nil, err
 	}
-	config.MaxConns = 20
-	config.MinConns = 2
-	config.MaxConnLifetime = 30 * time.Minute
+	if settings.MaxConns < 1 {
+		settings.MaxConns = 20
+	}
+	if settings.MinConns < 0 || settings.MinConns > settings.MaxConns {
+		settings.MinConns = 2
+	}
+	config.MaxConns = settings.MaxConns
+	config.MinConns = settings.MinConns
+	config.ConnConfig.ConnectTimeout = settings.ConnectTimeout
+	config.MaxConnLifetime = settings.MaxConnLifetime
+	config.MaxConnIdleTime = settings.MaxConnIdleTime
+	config.HealthCheckPeriod = settings.HealthCheckPeriod
 	pool, err := pgxpool.NewWithConfig(ctx, config)
 	if err != nil {
 		return nil, err
@@ -37,6 +55,8 @@ func Open(ctx context.Context, databaseURL string) (*Store, error) {
 	}
 	return &Store{pool: pool}, nil
 }
+
+func (s *Store) PoolStats() *pgxpool.Stat { return s.pool.Stat() }
 
 func (s *Store) Close()                         { s.pool.Close() }
 func (s *Store) Ping(ctx context.Context) error { return s.pool.Ping(ctx) }

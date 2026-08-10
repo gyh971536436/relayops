@@ -6,10 +6,22 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"time"
+
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/relayops/relayops/services/core/internal/domain"
-	"time"
 )
+
+func executionBackoff(attempt int) time.Duration {
+	if attempt < 1 {
+		attempt = 1
+	}
+	if attempt > 6 {
+		attempt = 6
+	}
+	return time.Second * time.Duration(1<<uint(attempt-1))
+}
 
 func scanExecutionTask(row pgx.Row) (domain.ExecutionTask, error) {
 	var v domain.ExecutionTask
@@ -123,6 +135,7 @@ func (s *Store) CompleteExecutionTask(ctx context.Context, worker, taskID string
 	if outcome.Unknown {
 		status = "UNKNOWN_OUTCOME"
 		toolStatus = status
+		finished = false
 	} else if outcome.Error != "" && outcome.Retryable && attempt < maxAttempts {
 		status = "FAILED_RETRYABLE"
 		toolStatus = status
@@ -132,7 +145,8 @@ func (s *Store) CompleteExecutionTask(ctx context.Context, worker, taskID string
 		toolStatus = status
 	}
 	result, _ := json.Marshal(outcome.Result)
-	_, err = tx.Exec(ctx, `UPDATE execution_tasks SET status=$3,lease_owner=NULL,lease_until=NULL,last_error=NULLIF($4,''),available_at=CASE WHEN $5 THEN available_at ELSE now()+interval '3 seconds' END,finished_at=CASE WHEN $5 THEN now() ELSE NULL END,updated_at=now() WHERE id=$1 AND lease_owner=$2`, taskID, worker, status, outcome.Error, finished)
+	delay := executionBackoff(attempt)
+	_, err = tx.Exec(ctx, `UPDATE execution_tasks SET status=$3,lease_owner=NULL,lease_until=NULL,last_error=NULLIF($4,''),available_at=CASE WHEN $5 THEN available_at ELSE now()+$6::interval END,finished_at=CASE WHEN $5 THEN now() ELSE NULL END,updated_at=now() WHERE id=$1 AND lease_owner=$2`, taskID, worker, status, outcome.Error, finished, delay.String())
 	if err != nil {
 		return nil, err
 	}
@@ -202,15 +216,80 @@ func (s *Store) ListUnknownExecutions(ctx context.Context, limit int) ([]domain.
 	return result, rows.Err()
 }
 
+func (s *Store) DeferUnknownExecution(ctx context.Context, taskID string, delay time.Duration, cause error) error {
+	if delay < time.Second {
+		delay = 5 * time.Second
+	}
+	message := "reconciliation temporarily unavailable"
+	if cause != nil {
+		message = cause.Error()
+	}
+	_, err := s.pool.Exec(ctx, `UPDATE execution_tasks SET available_at=now()+$2::interval,last_error=$3,updated_at=now()
+		WHERE id=$1 AND status='UNKNOWN_OUTCOME'`, taskID, delay.String(), message)
+	return err
+}
+
 func (s *Store) ResolveUnknownExecution(ctx context.Context, taskID string, result domain.ExecuteToolResult, found bool) (*domain.RoomEvent, error) {
 	if !found {
-		_, err := s.pool.Exec(ctx, `UPDATE execution_tasks SET available_at=now()+interval '5 seconds',updated_at=now() WHERE id=$1 AND status='UNKNOWN_OUTCOME'`, taskID)
-		return nil, err
+		return s.RequeueUnknownExecution(ctx, taskID)
 	}
-	worker := "reconciler"
+	worker := "reconciler-" + uuid.NewString()
 	tag, err := s.pool.Exec(ctx, `UPDATE execution_tasks SET status='LEASED',lease_owner=$2,lease_until=now()+interval '30 seconds' WHERE id=$1 AND status='UNKNOWN_OUTCOME'`, taskID, worker)
 	if err != nil || tag.RowsAffected() != 1 {
 		return nil, domain.ErrConflict
 	}
 	return s.CompleteExecutionTask(ctx, worker, taskID, domain.ExecutionOutcome{Result: result})
+}
+
+// RequeueUnknownExecution converts a confirmed "not found" lookup into a safe
+// retry. The target service also owns the idempotency key, so a late first
+// attempt and the retry cannot apply the side effect twice.
+func (s *Store) RequeueUnknownExecution(ctx context.Context, taskID string) (*domain.RoomEvent, error) {
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback(ctx)
+	var toolID, runID, roomID string
+	var attempt, maxAttempts int
+	err = tx.QueryRow(ctx, `SELECT et.tool_call_id,tc.agent_run_id,r.id,et.attempt,et.max_attempts
+		FROM execution_tasks et JOIN tool_calls tc ON tc.id=et.tool_call_id JOIN rooms r ON r.incident_id=tc.incident_id
+		WHERE et.id=$1 AND et.status='UNKNOWN_OUTCOME' AND et.available_at<=now() FOR UPDATE OF et`, taskID).
+		Scan(&toolID, &runID, &roomID, &attempt, &maxAttempts)
+	if err != nil {
+		return nil, translate(err)
+	}
+	status, toolStatus, eventType := "FAILED_RETRYABLE", "FAILED_RETRYABLE", "execution.retry_scheduled"
+	message := "executor and target report no execution result"
+	if attempt >= maxAttempts {
+		status, toolStatus, eventType = "FAILED_FINAL", "FAILED_FINAL", "execution.failed"
+	}
+	delay := executionBackoff(attempt)
+	finished := status == "FAILED_FINAL"
+	_, err = tx.Exec(ctx, `UPDATE execution_tasks SET status=$2,last_error=$3,available_at=now()+$4::interval,
+		finished_at=CASE WHEN $5 THEN now() ELSE NULL END,updated_at=now() WHERE id=$1`, taskID, status, message, delay.String(), finished)
+	if err == nil {
+		_, err = tx.Exec(ctx, `UPDATE tool_calls SET status=$2,error_code=$3,finished_at=CASE WHEN $4 THEN now() ELSE NULL END,updated_at=now() WHERE id=$1`, toolID, toolStatus, message, finished)
+	}
+	if err == nil && finished {
+		_, err = tx.Exec(ctx, `UPDATE agent_runs SET status='PARTIAL',current_step='execution_failed',error_message=$2,finished_at=now(),updated_at=now() WHERE id=$1`, runID, message)
+	}
+	if err != nil {
+		return nil, err
+	}
+	payload, _ := json.Marshal(map[string]any{"execution_task_id": taskID, "tool_call_id": toolID, "attempt": attempt, "status": status, "reason": message, "retry_after_seconds": delay.Seconds()})
+	traceID := runTraceID(runID)
+	_ = tx.QueryRow(ctx, `SELECT trace_id FROM agent_trace_events WHERE agent_run_id=$1 ORDER BY occurred_at LIMIT 1`, runID).Scan(&traceID)
+	_, _, err = recordTraceTx(ctx, tx, domain.TraceEventInput{TraceID: traceID, RunID: runID, EventKey: fmt.Sprintf("execution.%s.%d.%s", taskID, attempt, status), EventType: "EXECUTION", Status: status, Attributes: payload})
+	if err != nil {
+		return nil, err
+	}
+	event, err := appendEventTx(ctx, tx, roomID, eventType, "SYSTEM", nil, nil, payload)
+	if err != nil {
+		return nil, err
+	}
+	if err = tx.Commit(ctx); err != nil {
+		return nil, err
+	}
+	return &event, nil
 }

@@ -94,35 +94,35 @@ func (s *Store) GetLatestRemediation(ctx context.Context, userID, incidentID str
 	return value, translate(err)
 }
 
-func (s *Store) DecideApproval(ctx context.Context, userID, approvalID string, input domain.ApprovalDecisionInput) (domain.Remediation, domain.RoomEvent, error) {
+func (s *Store) DecideApproval(ctx context.Context, userID, approvalID string, input domain.ApprovalDecisionInput) (domain.Remediation, []domain.RoomEvent, error) {
 	decision := strings.ToUpper(input.Decision)
 	if decision != "APPROVED" && decision != "REJECTED" {
-		return domain.Remediation{}, domain.RoomEvent{}, domain.ErrInvalid
+		return domain.Remediation{}, nil, domain.ErrInvalid
 	}
 	tx, err := s.pool.BeginTx(ctx, pgx.TxOptions{})
 	if err != nil {
-		return domain.Remediation{}, domain.RoomEvent{}, err
+		return domain.Remediation{}, nil, err
 	}
 	defer tx.Rollback(ctx)
 	var roomID, userRole, riskLevel, incidentStatus string
 	err = tx.QueryRow(ctx, `SELECT r.id,u.system_role,tc.risk_level,i.status FROM approvals a JOIN tool_calls tc ON tc.id=a.tool_call_id JOIN incidents i ON i.id=tc.incident_id JOIN rooms r ON r.incident_id=tc.incident_id
 		JOIN room_members rm ON rm.room_id=r.id JOIN users u ON u.id=rm.user_id WHERE a.id=$1 AND rm.user_id=$2 FOR UPDATE OF a`, approvalID, userID).Scan(&roomID, &userRole, &riskLevel, &incidentStatus)
 	if err != nil {
-		return domain.Remediation{}, domain.RoomEvent{}, translate(err)
+		return domain.Remediation{}, nil, translate(err)
 	}
 	if decision == "APPROVED" && riskLevel == "L3" && userRole != "APPROVER" && userRole != "ADMIN" {
-		return domain.Remediation{}, domain.RoomEvent{}, domain.ErrForbidden
+		return domain.Remediation{}, nil, domain.ErrForbidden
 	}
 	if decision == "APPROVED" && (incidentStatus == "CLOSED" || incidentStatus == "RESOLVED") {
-		return domain.Remediation{}, domain.RoomEvent{}, domain.ErrConflict
+		return domain.Remediation{}, nil, domain.ErrConflict
 	}
 	tag, err := tx.Exec(ctx, `UPDATE approvals SET status=$2,decided_by=$3,reason=$4,decided_at=now(),version=version+1,updated_at=now()
 		WHERE id=$1 AND status='PENDING' AND expires_at>now() AND version=$5`, approvalID, decision, userID, input.Reason, input.ExpectedVersion)
 	if err != nil {
-		return domain.Remediation{}, domain.RoomEvent{}, err
+		return domain.Remediation{}, nil, err
 	}
 	if tag.RowsAffected() != 1 {
-		return domain.Remediation{}, domain.RoomEvent{}, domain.ErrConflict
+		return domain.Remediation{}, nil, domain.ErrConflict
 	}
 	toolStatus := decision
 	if decision == "APPROVED" {
@@ -133,40 +133,43 @@ func (s *Store) DecideApproval(ctx context.Context, userID, approvalID string, i
 		_, err = tx.Exec(ctx, `UPDATE agent_runs ar SET status='PARTIAL',current_step='rejected',finished_at=now(),updated_at=now() FROM tool_calls tc JOIN approvals a ON a.tool_call_id=tc.id WHERE a.id=$1 AND ar.id=tc.agent_run_id`, approvalID)
 	}
 	if err != nil {
-		return domain.Remediation{}, domain.RoomEvent{}, err
+		return domain.Remediation{}, nil, err
 	}
 	if decision == "APPROVED" {
 		if _, err = tx.Exec(ctx, `INSERT INTO execution_tasks(tool_call_id) SELECT tool_call_id FROM approvals WHERE id=$1 ON CONFLICT(tool_call_id) DO NOTHING`, approvalID); err != nil {
-			return domain.Remediation{}, domain.RoomEvent{}, err
+			return domain.Remediation{}, nil, err
 		}
 		if _, err = tx.Exec(ctx, `UPDATE agent_runs ar SET status='EXECUTING',current_step='execution_queued',updated_at=now() FROM tool_calls tc JOIN approvals a ON a.tool_call_id=tc.id WHERE a.id=$1 AND ar.id=tc.agent_run_id`, approvalID); err != nil {
-			return domain.Remediation{}, domain.RoomEvent{}, err
+			return domain.Remediation{}, nil, err
 		}
 	}
 	value, err := scanRemediation(tx.QueryRow(ctx, remediationColumns+` WHERE a.id=$1`, approvalID))
 	if err != nil {
-		return domain.Remediation{}, domain.RoomEvent{}, translate(err)
+		return domain.Remediation{}, nil, translate(err)
 	}
 	traceID := runTraceID(value.ToolCall.AgentRunID)
 	_ = tx.QueryRow(ctx, `SELECT trace_id FROM agent_trace_events WHERE agent_run_id=$1 ORDER BY occurred_at LIMIT 1`, value.ToolCall.AgentRunID).Scan(&traceID)
 	traceAttributes, _ := json.Marshal(map[string]any{"approval_id": approvalID, "decision": decision, "risk_level": riskLevel})
 	_, _, err = recordTraceTx(ctx, tx, domain.TraceEventInput{TraceID: traceID, RunID: value.ToolCall.AgentRunID, EventKey: "approval." + approvalID, EventType: "APPROVAL", Status: decision, Attributes: traceAttributes})
 	if err != nil {
-		return domain.Remediation{}, domain.RoomEvent{}, err
+		return domain.Remediation{}, nil, err
 	}
 	payload, _ := json.Marshal(map[string]any{"approval_id": approvalID, "tool_call_id": value.ToolCall.ID, "decision": decision, "reason": input.Reason})
 	event, err := appendEventTx(ctx, tx, roomID, "approval.decided", "USER", &userID, nil, payload)
 	if err != nil {
-		return domain.Remediation{}, domain.RoomEvent{}, err
+		return domain.Remediation{}, nil, err
 	}
+	events := []domain.RoomEvent{event}
 	if decision == "APPROVED" {
 		queued, _ := json.Marshal(map[string]any{"tool_call_id": value.ToolCall.ID, "status": "QUEUED"})
-		if _, err = appendEventTx(ctx, tx, roomID, "execution.requested", "SYSTEM", nil, nil, queued); err != nil {
-			return domain.Remediation{}, domain.RoomEvent{}, err
+		queuedEvent, appendErr := appendEventTx(ctx, tx, roomID, "execution.requested", "SYSTEM", nil, nil, queued)
+		if appendErr != nil {
+			return domain.Remediation{}, nil, appendErr
 		}
+		events = append(events, queuedEvent)
 	}
 	if err = tx.Commit(ctx); err != nil {
-		return domain.Remediation{}, domain.RoomEvent{}, err
+		return domain.Remediation{}, nil, err
 	}
-	return value, event, nil
+	return value, events, nil
 }
