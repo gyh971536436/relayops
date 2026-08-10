@@ -11,6 +11,7 @@ from typing import Any, Protocol
 import httpx
 
 from .models import Evidence, IncidentContext
+from .governance import GovernedTools, ToolSpec
 
 
 class ObservabilitySource(Protocol):
@@ -141,3 +142,47 @@ class ToolRegistry:
 
     async def search_runbooks(self, incident: IncidentContext, query: str) -> list[Evidence]:
         return await self.runbooks.search(incident, query)
+
+
+INCIDENT_SCHEMA = {
+    "type": "object",
+    "required": ["incident_id", "room_id", "title", "severity", "service_name", "environment"],
+    "properties": {
+        "incident_id": {"type": "string"}, "room_id": {"type": "string"},
+        "title": {"type": "string"}, "severity": {"type": "string"},
+        "service_name": {"type": "string"}, "environment": {"type": "string"},
+        "current_version": {"type": ["string", "null"]}, "labels": {"type": "object"},
+        "fault_type": {"type": ["string", "null"]}
+    },
+    "additionalProperties": True
+}
+
+
+def build_governed_tools(registry: ToolRegistry) -> GovernedTools:
+    governed = GovernedTools()
+    common = {"type": "object", "required": ["incident"], "properties": {"incident": INCIDENT_SCHEMA}, "additionalProperties": False}
+
+    async def metrics(args: dict[str, Any]) -> list[Evidence]:
+        return await registry.query_metrics(IncidentContext.model_validate(args["incident"]))
+
+    async def logs(args: dict[str, Any]) -> list[Evidence]:
+        return await registry.query_logs(IncidentContext.model_validate(args["incident"]))
+
+    async def deployments(args: dict[str, Any]) -> list[Evidence]:
+        return await registry.query_deployments(IncidentContext.model_validate(args["incident"]))
+
+    async def runbooks(args: dict[str, Any]) -> list[Evidence]:
+        return await registry.search_runbooks(IncidentContext.model_validate(args["incident"]), str(args["query"]))
+
+    for name, description, handler in (
+        ("query_metrics", "Query service metrics", metrics),
+        ("query_logs", "Query structured service logs", logs),
+        ("query_deployments", "Query recent deployment records", deployments),
+    ):
+        governed.register(ToolSpec(name=name, description=description, input_schema=common), handler)
+    runbook_schema = {"type": "object", "required": ["incident", "query"],
+        "properties": {"incident": INCIDENT_SCHEMA, "query": {"type": "string", "minLength": 1, "maxLength": 500}},
+        "additionalProperties": False}
+    governed.register(ToolSpec(name="search_runbooks", description="Search approved runbooks", input_schema=runbook_schema,
+        max_output_bytes=16_384), runbooks)
+    return governed

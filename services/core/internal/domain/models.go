@@ -20,6 +20,29 @@ type User struct {
 	DisplayName  string    `json:"display_name"`
 	PasswordHash string    `json:"-"`
 	CreatedAt    time.Time `json:"created_at"`
+	SystemRole   string    `json:"system_role"`
+}
+
+type ExecutionTask struct {
+	ID          string             `json:"task_id"`
+	ToolCallID  string             `json:"tool_call_id"`
+	Status      string             `json:"status"`
+	Attempt     int                `json:"attempt"`
+	MaxAttempts int                `json:"max_attempts"`
+	LeaseOwner  *string            `json:"lease_owner,omitempty"`
+	LeaseUntil  *time.Time         `json:"lease_until,omitempty"`
+	AvailableAt time.Time          `json:"available_at"`
+	LastError   *string            `json:"last_error,omitempty"`
+	CreatedAt   time.Time          `json:"created_at"`
+	UpdatedAt   time.Time          `json:"updated_at"`
+	FinishedAt  *time.Time         `json:"finished_at,omitempty"`
+	Request     ExecuteToolRequest `json:"request"`
+}
+type ExecutionOutcome struct {
+	Result    ExecuteToolResult `json:"result"`
+	Error     string            `json:"error,omitempty"`
+	Unknown   bool              `json:"unknown"`
+	Retryable bool              `json:"retryable"`
 }
 
 type Incident struct {

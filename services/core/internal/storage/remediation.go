@@ -104,11 +104,17 @@ func (s *Store) DecideApproval(ctx context.Context, userID, approvalID string, i
 		return domain.Remediation{}, domain.RoomEvent{}, err
 	}
 	defer tx.Rollback(ctx)
-	var roomID string
-	err = tx.QueryRow(ctx, `SELECT r.id FROM approvals a JOIN tool_calls tc ON tc.id=a.tool_call_id JOIN rooms r ON r.incident_id=tc.incident_id
-		JOIN room_members rm ON rm.room_id=r.id WHERE a.id=$1 AND rm.user_id=$2 FOR UPDATE OF a`, approvalID, userID).Scan(&roomID)
+	var roomID, userRole, riskLevel, incidentStatus string
+	err = tx.QueryRow(ctx, `SELECT r.id,u.system_role,tc.risk_level,i.status FROM approvals a JOIN tool_calls tc ON tc.id=a.tool_call_id JOIN incidents i ON i.id=tc.incident_id JOIN rooms r ON r.incident_id=tc.incident_id
+		JOIN room_members rm ON rm.room_id=r.id JOIN users u ON u.id=rm.user_id WHERE a.id=$1 AND rm.user_id=$2 FOR UPDATE OF a`, approvalID, userID).Scan(&roomID, &userRole, &riskLevel, &incidentStatus)
 	if err != nil {
 		return domain.Remediation{}, domain.RoomEvent{}, translate(err)
+	}
+	if decision == "APPROVED" && riskLevel == "L3" && userRole != "APPROVER" && userRole != "ADMIN" {
+		return domain.Remediation{}, domain.RoomEvent{}, domain.ErrForbidden
+	}
+	if decision == "APPROVED" && (incidentStatus == "CLOSED" || incidentStatus == "RESOLVED") {
+		return domain.Remediation{}, domain.RoomEvent{}, domain.ErrConflict
 	}
 	tag, err := tx.Exec(ctx, `UPDATE approvals SET status=$2,decided_by=$3,reason=$4,decided_at=now(),version=version+1,updated_at=now()
 		WHERE id=$1 AND status='PENDING' AND expires_at>now() AND version=$5`, approvalID, decision, userID, input.Reason, input.ExpectedVersion)
@@ -119,6 +125,9 @@ func (s *Store) DecideApproval(ctx context.Context, userID, approvalID string, i
 		return domain.Remediation{}, domain.RoomEvent{}, domain.ErrConflict
 	}
 	toolStatus := decision
+	if decision == "APPROVED" {
+		toolStatus = "QUEUED"
+	}
 	_, err = tx.Exec(ctx, `UPDATE tool_calls tc SET status=$2,updated_at=now() FROM approvals a WHERE a.id=$1 AND tc.id=a.tool_call_id`, approvalID, toolStatus)
 	if err == nil && decision == "REJECTED" {
 		_, err = tx.Exec(ctx, `UPDATE agent_runs ar SET status='PARTIAL',current_step='rejected',finished_at=now(),updated_at=now() FROM tool_calls tc JOIN approvals a ON a.tool_call_id=tc.id WHERE a.id=$1 AND ar.id=tc.agent_run_id`, approvalID)
@@ -126,76 +135,38 @@ func (s *Store) DecideApproval(ctx context.Context, userID, approvalID string, i
 	if err != nil {
 		return domain.Remediation{}, domain.RoomEvent{}, err
 	}
+	if decision == "APPROVED" {
+		if _, err = tx.Exec(ctx, `INSERT INTO execution_tasks(tool_call_id) SELECT tool_call_id FROM approvals WHERE id=$1 ON CONFLICT(tool_call_id) DO NOTHING`, approvalID); err != nil {
+			return domain.Remediation{}, domain.RoomEvent{}, err
+		}
+		if _, err = tx.Exec(ctx, `UPDATE agent_runs ar SET status='EXECUTING',current_step='execution_queued',updated_at=now() FROM tool_calls tc JOIN approvals a ON a.tool_call_id=tc.id WHERE a.id=$1 AND ar.id=tc.agent_run_id`, approvalID); err != nil {
+			return domain.Remediation{}, domain.RoomEvent{}, err
+		}
+	}
 	value, err := scanRemediation(tx.QueryRow(ctx, remediationColumns+` WHERE a.id=$1`, approvalID))
 	if err != nil {
 		return domain.Remediation{}, domain.RoomEvent{}, translate(err)
+	}
+	traceID := runTraceID(value.ToolCall.AgentRunID)
+	_ = tx.QueryRow(ctx, `SELECT trace_id FROM agent_trace_events WHERE agent_run_id=$1 ORDER BY occurred_at LIMIT 1`, value.ToolCall.AgentRunID).Scan(&traceID)
+	traceAttributes, _ := json.Marshal(map[string]any{"approval_id": approvalID, "decision": decision, "risk_level": riskLevel})
+	_, _, err = recordTraceTx(ctx, tx, domain.TraceEventInput{TraceID: traceID, RunID: value.ToolCall.AgentRunID, EventKey: "approval." + approvalID, EventType: "APPROVAL", Status: decision, Attributes: traceAttributes})
+	if err != nil {
+		return domain.Remediation{}, domain.RoomEvent{}, err
 	}
 	payload, _ := json.Marshal(map[string]any{"approval_id": approvalID, "tool_call_id": value.ToolCall.ID, "decision": decision, "reason": input.Reason})
 	event, err := appendEventTx(ctx, tx, roomID, "approval.decided", "USER", &userID, nil, payload)
 	if err != nil {
 		return domain.Remediation{}, domain.RoomEvent{}, err
 	}
+	if decision == "APPROVED" {
+		queued, _ := json.Marshal(map[string]any{"tool_call_id": value.ToolCall.ID, "status": "QUEUED"})
+		if _, err = appendEventTx(ctx, tx, roomID, "execution.requested", "SYSTEM", nil, nil, queued); err != nil {
+			return domain.Remediation{}, domain.RoomEvent{}, err
+		}
+	}
 	if err = tx.Commit(ctx); err != nil {
 		return domain.Remediation{}, domain.RoomEvent{}, err
 	}
 	return value, event, nil
-}
-
-func (s *Store) MarkToolRunning(ctx context.Context, toolCallID string) error {
-	tag, err := s.pool.Exec(ctx, `UPDATE tool_calls SET status='RUNNING',started_at=now(),updated_at=now() WHERE id=$1 AND status='APPROVED'`, toolCallID)
-	if err == nil && tag.RowsAffected() != 1 {
-		return domain.ErrConflict
-	}
-	if err == nil {
-		_, err = s.pool.Exec(ctx, `UPDATE agent_runs ar SET status='EXECUTING',current_step='execute',updated_at=now() FROM tool_calls tc WHERE tc.id=$1 AND ar.id=tc.agent_run_id`, toolCallID)
-	}
-	return err
-}
-
-func (s *Store) CompleteTool(ctx context.Context, toolCallID string, result domain.ExecuteToolResult, executionErr error) (domain.RoomEvent, error) {
-	tx, err := s.pool.BeginTx(ctx, pgx.TxOptions{})
-	if err != nil {
-		return domain.RoomEvent{}, err
-	}
-	defer tx.Rollback(ctx)
-	status, code := "SUCCEEDED", ""
-	if executionErr != nil {
-		status, code = "FAILED_RETRYABLE", executionErr.Error()
-	}
-	resultJSON, _ := json.Marshal(result)
-	var roomID, runID string
-	err = tx.QueryRow(ctx, `UPDATE tool_calls tc SET status=$2,result_json=$3,error_code=NULLIF($4,''),finished_at=now(),updated_at=now()
-		FROM rooms r WHERE tc.id=$1 AND r.incident_id=tc.incident_id RETURNING r.id,tc.agent_run_id`, toolCallID, status, resultJSON, code).Scan(&roomID, &runID)
-	if err != nil {
-		return domain.RoomEvent{}, translate(err)
-	}
-	if executionErr == nil {
-		_, err = tx.Exec(ctx, `UPDATE agent_runs SET status='VERIFYING',current_step='verify',updated_at=now() WHERE id=$1`, runID)
-	} else {
-		_, err = tx.Exec(ctx, `UPDATE agent_runs SET status='PARTIAL',current_step='execution_failed',error_message=$2,finished_at=now(),updated_at=now() WHERE id=$1`, runID, code)
-	}
-	if err != nil {
-		return domain.RoomEvent{}, err
-	}
-	payload, _ := json.Marshal(map[string]any{"tool_call_id": toolCallID, "status": status, "result": result})
-	event, err := appendEventTx(ctx, tx, roomID, "tool.call.completed", "SYSTEM", nil, nil, payload)
-	if err != nil {
-		return domain.RoomEvent{}, err
-	}
-	if err = tx.Commit(ctx); err != nil {
-		return domain.RoomEvent{}, err
-	}
-	return event, nil
-}
-
-func (s *Store) GetAgentRunAndIncident(ctx context.Context, runID string) (domain.AgentRun, domain.Incident, error) {
-	var run domain.AgentRun
-	var incident domain.Incident
-	err := s.pool.QueryRow(ctx, `SELECT ar.id,ar.incident_id,ar.status,ar.current_step,ar.model,ar.prompt_version,ar.deadline_at,
-		ar.token_budget,ar.step_budget,COALESCE(ar.result_json,'{}'),ar.error_message,ar.started_at,ar.finished_at,ar.created_at,ar.updated_at,
-		i.id,r.id,i.title,i.severity,i.status,i.service_name,i.environment,i.alert_fingerprint,i.commander_id,i.version,r.last_seq,
-		i.started_at,i.resolved_at,i.created_at,i.updated_at FROM agent_runs ar JOIN incidents i ON i.id=ar.incident_id JOIN rooms r ON r.incident_id=i.id WHERE ar.id=$1`, runID).Scan(
-		&run.ID, &run.IncidentID, &run.Status, &run.CurrentStep, &run.Model, &run.PromptVersion, &run.DeadlineAt, &run.TokenBudget, &run.StepBudget, &run.Result, &run.ErrorMessage, &run.StartedAt, &run.FinishedAt, &run.CreatedAt, &run.UpdatedAt,
-		&incident.ID, &incident.RoomID, &incident.Title, &incident.Severity, &incident.Status, &incident.ServiceName, &incident.Environment, &incident.AlertFingerprint, &incident.CommanderID, &incident.Version, &incident.LastSeq, &incident.StartedAt, &incident.ResolvedAt, &incident.CreatedAt, &incident.UpdatedAt)
-	return run, incident, translate(err)
 }

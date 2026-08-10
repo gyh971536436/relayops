@@ -10,15 +10,15 @@ import (
 
 func (s *Store) FindUserByEmail(ctx context.Context, email string) (domain.User, error) {
 	var user domain.User
-	err := s.pool.QueryRow(ctx, `SELECT id, email, display_name, password_hash, created_at
-		FROM users WHERE email=lower($1)`, email).Scan(&user.ID, &user.Email, &user.DisplayName, &user.PasswordHash, &user.CreatedAt)
+	err := s.pool.QueryRow(ctx, `SELECT id, email, display_name, password_hash, created_at, system_role
+		FROM users WHERE email=lower($1)`, email).Scan(&user.ID, &user.Email, &user.DisplayName, &user.PasswordHash, &user.CreatedAt, &user.SystemRole)
 	return user, translate(err)
 }
 
 func (s *Store) FindUserByID(ctx context.Context, id string) (domain.User, error) {
 	var user domain.User
-	err := s.pool.QueryRow(ctx, `SELECT id, email, display_name, password_hash, created_at
-		FROM users WHERE id=$1`, id).Scan(&user.ID, &user.Email, &user.DisplayName, &user.PasswordHash, &user.CreatedAt)
+	err := s.pool.QueryRow(ctx, `SELECT id, email, display_name, password_hash, created_at, system_role
+		FROM users WHERE id=$1`, id).Scan(&user.ID, &user.Email, &user.DisplayName, &user.PasswordHash, &user.CreatedAt, &user.SystemRole)
 	return user, translate(err)
 }
 
@@ -36,8 +36,8 @@ func (s *Store) RotateRefreshToken(ctx context.Context, oldHash, newHash []byte,
 	var user domain.User
 	err = tx.QueryRow(ctx, `UPDATE refresh_tokens rt SET revoked_at=now()
 		FROM users u WHERE rt.user_id=u.id AND rt.token_hash=$1 AND rt.revoked_at IS NULL AND rt.expires_at>now()
-		RETURNING u.id,u.email,u.display_name,u.password_hash,u.created_at`, oldHash).
-		Scan(&user.ID, &user.Email, &user.DisplayName, &user.PasswordHash, &user.CreatedAt)
+		RETURNING u.id,u.email,u.display_name,u.password_hash,u.created_at,u.system_role`, oldHash).
+		Scan(&user.ID, &user.Email, &user.DisplayName, &user.PasswordHash, &user.CreatedAt, &user.SystemRole)
 	if err != nil {
 		return domain.User{}, translate(err)
 	}

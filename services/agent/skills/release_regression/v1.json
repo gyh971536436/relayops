@@ -1,0 +1,9 @@
+{
+  "id": "release_regression", "version": "1.0.0", "description": "Investigate regressions correlated with a recent release.",
+  "match_conditions": {"fault_types": ["release_regression"], "title_keywords": ["release", "deploy", "version", "regression", "errors"], "labels": {}},
+  "instructions": ["Compare pre/post release metrics", "Find dominant errors", "Correlate deployment timing", "Retrieve rollback criteria"],
+  "allowed_tools": ["query_metrics", "query_logs", "query_deployments", "search_runbooks"],
+  "required_evidence_types": ["metric", "log", "deployment"], "optional_evidence_types": ["runbook"],
+  "max_steps": 8, "max_tool_calls": 8, "token_budget": 12000, "deadline_seconds": 30,
+  "stop_conditions": ["required evidence collected", "deadline exhausted"], "output_schema": {"type": "object", "required": ["root_cause_hypothesis", "evidence_ids"]}
+}

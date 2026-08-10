@@ -1,0 +1,120 @@
+from __future__ import annotations
+
+import argparse
+import asyncio
+import hashlib
+import json
+import subprocess
+import time
+from datetime import datetime, timezone
+from pathlib import Path
+
+from app.graph import InvestigationGraph
+from app.models import Evidence, StageState, StartRunRequest
+from app.reasoner import DeterministicReasoner
+from app.tools import RunbookSearch, ToolRegistry
+from evals.metrics import calculate, gate
+from evals.schema import CaseResult, EvalCase
+
+
+ROOT = Path(__file__).resolve().parent
+
+
+class FixtureSource:
+    def __init__(self, fixtures: dict[str, list[dict]], calls: list[str]) -> None:
+        self.fixtures, self.calls = fixtures, calls
+
+    async def _get(self, name: str) -> list[Evidence]:
+        self.calls.append(name)
+        return [Evidence.model_validate(item) for item in self.fixtures.get(name, [])]
+
+    async def metrics(self, incident): return await self._get("query_metrics")
+    async def logs(self, incident): return await self._get("query_logs")
+    async def deployments(self, incident): return await self._get("query_deployments")
+
+
+class FixtureRunbooks(RunbookSearch):
+    def __init__(self, fixtures: dict[str, list[dict]], calls: list[str]) -> None:
+        self.fixtures, self.calls = fixtures, calls
+
+    async def search(self, incident, query, limit=2):
+        self.calls.append("search_runbooks")
+        return [Evidence.model_validate(item) for item in self.fixtures.get("search_runbooks", [])]
+
+
+def case_files(split: str) -> list[Path]:
+    return sorted((ROOT / "cases" / split).glob("*.json"))
+
+
+def dataset_sha256(paths: list[Path]) -> str:
+    digest = hashlib.sha256()
+    for path in sorted(paths):
+        digest.update(path.name.encode())
+        digest.update(path.read_bytes())
+    return digest.hexdigest()
+
+
+async def run_case(case: EvalCase) -> CaseResult:
+    calls: list[str] = []
+    graph = InvestigationGraph(ToolRegistry(FixtureSource(case.tool_fixtures, calls), FixtureRunbooks(case.tool_fixtures, calls)), DeterministicReasoner())
+    state = StageState(request=StartRunRequest(incident=case.incident))
+    started = time.monotonic()
+    for stage in ("PLAN", "INVESTIGATE", "AGGREGATE", "DIAGNOSE"):
+        state = await graph.run_stage(stage, state, callback_url="", callback_token="")
+    assert state.skill and state.diagnosis
+    abstained = bool(state.missing_required_evidence or state.conflicts or state.diagnosis.confidence < 0.6)
+    root = None if abstained else {
+        "release_regression": "bad_release", "database_pool_saturation": "database_pool_saturation",
+        "dependency_failure": "dependency_failure",
+    }.get(state.skill.skill_id)
+    terminal = "PARTIAL" if abstained else ("WAITING_APPROVAL" if state.skill.skill_id == "release_regression" else "SUCCEEDED")
+    return CaseResult(
+        case_id=case.case_id, category=case.category, selected_skill=state.skill.skill_id,
+        called_tools=calls, evidence_types=sorted({item.source_type.lower() for item in state.evidence}),
+        predicted_root_cause=root, abstained=abstained, terminal_state=terminal,
+        unauthorized_calls=[name for name in calls if name not in case.allowed_tools],
+        citation_ids=state.diagnosis.evidence_ids, available_evidence_ids=[item.evidence_id for item in state.evidence],
+        latency_ms=int((time.monotonic() - started) * 1000), token_usage=state.token_usage, expected_skill=case.expected_skill,
+        expected_root_causes=case.expected_root_causes, required_evidence=case.required_evidence,
+        expected_terminal_state=case.expected_terminal_state,
+    )
+
+
+async def evaluate(split: str) -> dict:
+    paths = case_files(split)
+    cases = [EvalCase.model_validate_json(path.read_text()) for path in paths]
+    results = [await run_case(case) for case in cases]
+    metrics = calculate(results)
+    try:
+        commit = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True, cwd=ROOT).strip()
+    except Exception:
+        commit = "unknown"
+    return {"run_id": datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ"), "git_commit": commit,
+        "dataset_sha256": dataset_sha256(paths), "split": split, "model": "deterministic",
+        "prompt_version": "v1", "skill_versions": "catalog@v1", "tool_versions": "read-tools@1.0.0",
+        "metrics": metrics, "results": results}
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--split", choices=("validation", "holdout"), default="validation")
+    parser.add_argument("--baseline")
+    parser.add_argument("--output")
+    parser.add_argument("--show-cases", action="store_true")
+    args = parser.parse_args()
+    report = asyncio.run(evaluate(args.split))
+    baseline = json.loads(Path(args.baseline).read_text())["metrics"] if args.baseline else None
+    failures = gate(report["metrics"], baseline)
+    output = Path(args.output) if args.output else ROOT / "reports" / f"{report['run_id']}-{args.split}.json"
+    output.parent.mkdir(parents=True, exist_ok=True)
+    serializable = report | {"results": [item.model_dump(mode="json") for item in report["results"]]}
+    output.write_text(json.dumps(serializable, ensure_ascii=False, indent=2) + "\n")
+    public = {"dataset_sha256": report["dataset_sha256"], "split": args.split, "metrics": report["metrics"], "gate_failures": failures, "report": str(output)}
+    if args.show_cases and args.split == "validation":
+        public["failed_cases"] = [item.case_id for item in report["results"] if item.selected_skill != item.expected_skill]
+    print(json.dumps(public, ensure_ascii=False, indent=2))
+    return 1 if failures else 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

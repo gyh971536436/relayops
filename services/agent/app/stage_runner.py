@@ -1,0 +1,103 @@
+from __future__ import annotations
+
+import asyncio
+from datetime import datetime, timezone
+
+from .core_client import CoreClient
+from .graph import InvestigationGraph
+from .models import AgentTaskLease, StageState, StartRunRequest, StartVerificationRequest
+from .verification import RecoveryVerifier
+
+
+GRAPH_VERSION = "phase6-v1"
+INVESTIGATION_STAGES = ("PLAN", "INVESTIGATE", "AGGREGATE", "DIAGNOSE", "COMPLETE")
+
+
+class DeadlineExceeded(RuntimeError):
+    pass
+
+
+class DurableStageRunner:
+    def __init__(self, graph: InvestigationGraph, verifier: RecoveryVerifier, core: CoreClient) -> None:
+        self.graph = graph
+        self.verifier = verifier
+        self.core = core
+
+    def _remaining_seconds(self, lease: AgentTaskLease) -> float:
+        deadline = lease.task.deadline_at
+        if deadline.tzinfo is None:
+            deadline = deadline.replace(tzinfo=timezone.utc)
+        return (deadline - datetime.now(timezone.utc)).total_seconds()
+
+    def _callback_url(self, run_id: object) -> str:
+        return f"{self.core.callback_base_url}/internal/v1/agent-runs/{run_id}/steps"
+
+    async def execute(self, lease: AgentTaskLease, worker_id: str) -> None:
+        if self._remaining_seconds(lease) <= 0:
+            raise DeadlineExceeded("agent run deadline exceeded before task execution")
+        if lease.task.task_type == "INVESTIGATION":
+            await self._investigate(lease, worker_id)
+            return
+        if lease.task.task_type == "VERIFICATION":
+            await self._verify(lease, worker_id)
+            return
+        raise ValueError(f"unsupported task type: {lease.task.task_type}")
+
+    async def _investigate(self, lease: AgentTaskLease, worker_id: str) -> None:
+        request = StartRunRequest.model_validate(lease.task.input)
+        request = request.model_copy(update={"task_id": lease.task.task_id, "trace_id": request.trace_id or str(lease.task.run_id).replace("-", "")})
+        if lease.checkpoint is None:
+            state = StageState(request=request)
+            completed_stage = None
+        else:
+            state = StageState.model_validate(lease.checkpoint.state)
+            completed_stage = lease.checkpoint.stage
+
+        start_index = 0 if completed_stage is None else INVESTIGATION_STAGES.index(completed_stage) + 1
+        for stage in INVESTIGATION_STAGES[start_index:]:
+            remaining = self._remaining_seconds(lease)
+            if remaining <= 0:
+                raise DeadlineExceeded("agent run deadline exceeded")
+            if stage != "COMPLETE":
+                async with asyncio.timeout(remaining):
+                    state = await self.graph.run_stage(
+                        stage,
+                        state,
+                        callback_url=self._callback_url(request.run_id),
+                        callback_token=self.core.token,
+                    )
+            await self.core.trace({
+                "trace_id": request.trace_id, "run_id": str(request.run_id), "task_id": str(lease.task.task_id),
+                "event_key": f"stage.{stage}", "event_type": "STAGE_COMPLETED", "stage": stage,
+                "skill_id": state.skill.skill_id if state.skill else None,
+                "skill_version": state.skill.version if state.skill else None,
+                "status": "SUCCEEDED", "attributes": {"tool_calls_used": state.tool_calls_used, "token_usage": state.token_usage},
+            })
+            await self.core.checkpoint(
+                str(lease.task.task_id), worker_id, stage, GRAPH_VERSION,
+                state.model_dump(mode="json", exclude={"request": {"callback_url", "callback_token", "callback_required"}}),
+                skill_id=state.skill.skill_id if state.skill else None,
+                skill_version=state.skill.version if state.skill else None,
+                manifest_sha256=state.skill.manifest_sha256 if state.skill else None,
+            )
+        await self.core.complete(str(lease.task.task_id), worker_id)
+
+    async def _verify(self, lease: AgentTaskLease, worker_id: str) -> None:
+        payload = dict(lease.task.input)
+        payload.update({
+            "callback_url": self._callback_url(lease.task.run_id),
+            "callback_token": self.core.token,
+            "callback_required": True,
+        })
+        request = StartVerificationRequest.model_validate(payload)
+        remaining = self._remaining_seconds(lease)
+        if remaining <= 0:
+            raise DeadlineExceeded("verification deadline exceeded")
+        async with asyncio.timeout(remaining):
+            result = await self.verifier.verify(request)
+        await self.core.checkpoint(
+            str(lease.task.task_id), worker_id, "VERIFY", GRAPH_VERSION,
+            {"request": {"run_id": str(request.run_id), "tool_call_id": str(request.tool_call_id)},
+             "result": result.model_dump(mode="json")},
+        )
+        await self.core.complete(str(lease.task.task_id), worker_id)

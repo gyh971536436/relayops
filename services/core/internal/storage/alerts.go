@@ -1,0 +1,164 @@
+package storage
+
+import (
+	"context"
+	"encoding/json"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/relayops/relayops/services/core/internal/domain"
+)
+
+const alertColumns = `a.id,a.source,a.fingerprint,a.status,a.service_name,a.environment,a.severity,a.title,
+	a.labels_json,a.annotations_json,a.raw_payload_json,a.incident_id,a.first_seen_at,a.last_seen_at,
+	a.resolved_at,a.created_at,a.updated_at`
+
+func scanAlert(row pgx.Row) (domain.Alert, error) {
+	var alert domain.Alert
+	err := row.Scan(&alert.ID, &alert.Source, &alert.Fingerprint, &alert.Status, &alert.ServiceName,
+		&alert.Environment, &alert.Severity, &alert.Title, &alert.Labels, &alert.Annotations,
+		&alert.RawPayload, &alert.IncidentID, &alert.FirstSeenAt, &alert.LastSeenAt,
+		&alert.ResolvedAt, &alert.CreatedAt, &alert.UpdatedAt)
+	return alert, err
+}
+
+func createAlertIncidentTx(ctx context.Context, tx pgx.Tx, commanderID string, input domain.AlertInput) (domain.Incident, []domain.RoomEvent, error) {
+	fingerprint := input.Source + ":" + input.Fingerprint
+	var incident domain.Incident
+	err := tx.QueryRow(ctx, `INSERT INTO incidents(title,severity,service_name,environment,alert_fingerprint,commander_id)
+		VALUES($1,$2,$3,$4,$5,$6)
+		RETURNING id,title,severity,status,service_name,environment,alert_fingerprint,commander_id,version,
+		started_at,resolved_at,created_at,updated_at`, input.Title, input.Severity, input.ServiceName,
+		input.Environment, fingerprint, commanderID).Scan(
+		&incident.ID, &incident.Title, &incident.Severity, &incident.Status, &incident.ServiceName,
+		&incident.Environment, &incident.AlertFingerprint, &incident.CommanderID, &incident.Version,
+		&incident.StartedAt, &incident.ResolvedAt, &incident.CreatedAt, &incident.UpdatedAt)
+	if err != nil {
+		return domain.Incident{}, nil, translate(err)
+	}
+	if err = tx.QueryRow(ctx, `INSERT INTO rooms(incident_id) VALUES($1) RETURNING id,last_seq`, incident.ID).
+		Scan(&incident.RoomID, &incident.LastSeq); err != nil {
+		return domain.Incident{}, nil, err
+	}
+	if _, err = tx.Exec(ctx, `INSERT INTO room_members(room_id,user_id,role) VALUES($1,$2,'COMMANDER')`, incident.RoomID, commanderID); err != nil {
+		return domain.Incident{}, nil, err
+	}
+	payload, _ := json.Marshal(map[string]any{
+		"title": incident.Title, "severity": incident.Severity, "service_name": incident.ServiceName,
+		"environment": incident.Environment, "source": input.Source, "fingerprint": input.Fingerprint,
+	})
+	event, err := appendEventTx(ctx, tx, incident.RoomID, "incident.created", "SYSTEM", nil, nil, payload)
+	if err != nil {
+		return domain.Incident{}, nil, err
+	}
+	incident.LastSeq = event.RoomSeq
+	return incident, []domain.RoomEvent{event}, nil
+}
+
+// IngestAlert persists the alert and its room timeline atomically. Repeated FIRING
+// deliveries update last_seen_at but do not create duplicate incidents or events.
+func (s *Store) IngestAlert(ctx context.Context, commanderID string, raw domain.AlertInput) (domain.AlertIngestResult, error) {
+	input := domain.NormalizeAlertInput(raw)
+	if commanderID == "" || domain.ValidateAlertInput(input) != nil {
+		return domain.AlertIngestResult{}, domain.ErrInvalid
+	}
+	labels, err := json.Marshal(input.Labels)
+	if err != nil {
+		return domain.AlertIngestResult{}, domain.ErrInvalid
+	}
+	annotations, err := json.Marshal(input.Annotations)
+	if err != nil {
+		return domain.AlertIngestResult{}, domain.ErrInvalid
+	}
+	rawPayload, err := json.Marshal(input)
+	if err != nil || len(rawPayload) > domain.MaxAlertPayloadBytes {
+		return domain.AlertIngestResult{}, domain.ErrInvalid
+	}
+
+	tx, err := s.pool.BeginTx(ctx, pgx.TxOptions{})
+	if err != nil {
+		return domain.AlertIngestResult{}, err
+	}
+	defer tx.Rollback(ctx)
+
+	var existingID, existingStatus, existingIncidentID, incidentStatus, roomID string
+	err = tx.QueryRow(ctx, `SELECT a.id,a.status,a.incident_id,i.status,r.id FROM alerts a
+		JOIN incidents i ON i.id=a.incident_id JOIN rooms r ON r.incident_id=i.id
+		WHERE a.source=$1 AND a.fingerprint=$2 FOR UPDATE OF a`, input.Source, input.Fingerprint).
+		Scan(&existingID, &existingStatus, &existingIncidentID, &incidentStatus, &roomID)
+	found := err == nil
+	if err != nil && err != pgx.ErrNoRows {
+		return domain.AlertIngestResult{}, err
+	}
+	if !found && input.Status == "RESOLVED" {
+		return domain.AlertIngestResult{}, domain.ErrConflict
+	}
+
+	createdIncident := !found || ((incidentStatus == "RESOLVED" || incidentStatus == "CLOSED") && input.Status == "FIRING")
+	var incident domain.Incident
+	events := make([]domain.RoomEvent, 0, 2)
+	if createdIncident {
+		incident, events, err = createAlertIncidentTx(ctx, tx, commanderID, input)
+		if err != nil {
+			return domain.AlertIngestResult{}, err
+		}
+		existingIncidentID, roomID = incident.ID, incident.RoomID
+	} else {
+		err = tx.QueryRow(ctx, `SELECT i.id,r.id,i.title,i.severity,i.status,i.service_name,i.environment,
+			i.alert_fingerprint,i.commander_id,i.version,r.last_seq,i.started_at,i.resolved_at,i.created_at,i.updated_at
+			FROM incidents i JOIN rooms r ON r.incident_id=i.id WHERE i.id=$1`, existingIncidentID).Scan(
+			&incident.ID, &incident.RoomID, &incident.Title, &incident.Severity, &incident.Status,
+			&incident.ServiceName, &incident.Environment, &incident.AlertFingerprint, &incident.CommanderID,
+			&incident.Version, &incident.LastSeq, &incident.StartedAt, &incident.ResolvedAt,
+			&incident.CreatedAt, &incident.UpdatedAt)
+		if err != nil {
+			return domain.AlertIngestResult{}, translate(err)
+		}
+	}
+
+	changed := createdIncident || existingStatus != input.Status
+	if !found {
+		_, err = tx.Exec(ctx, `INSERT INTO alerts(source,fingerprint,status,service_name,environment,severity,title,
+			labels_json,annotations_json,raw_payload_json,incident_id,resolved_at)
+			VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,CASE WHEN $3='RESOLVED' THEN now() END)`,
+			input.Source, input.Fingerprint, input.Status, input.ServiceName, input.Environment, input.Severity,
+			input.Title, labels, annotations, rawPayload, incident.ID)
+	} else {
+		_, err = tx.Exec(ctx, `UPDATE alerts SET status=$3,service_name=$4,environment=$5,severity=$6,title=$7,
+			labels_json=$8,annotations_json=$9,raw_payload_json=$10,incident_id=$11,
+			first_seen_at=CASE WHEN incident_id<>$11 THEN now() ELSE first_seen_at END,
+			last_seen_at=now(),resolved_at=CASE WHEN $3='RESOLVED' THEN now() ELSE NULL END,updated_at=now()
+			WHERE source=$1 AND fingerprint=$2`, input.Source, input.Fingerprint, input.Status, input.ServiceName,
+			input.Environment, input.Severity, input.Title, labels, annotations, rawPayload, incident.ID)
+	}
+	if err != nil {
+		return domain.AlertIngestResult{}, translate(err)
+	}
+
+	if changed {
+		eventType := "alert.received"
+		if input.Status == "RESOLVED" {
+			eventType = "alert.resolution_candidate"
+		} else if found && !createdIncident {
+			eventType = "alert.refired"
+		}
+		payload, _ := json.Marshal(map[string]any{
+			"source": input.Source, "fingerprint": input.Fingerprint, "status": input.Status,
+			"title": input.Title, "severity": input.Severity, "labels": input.Labels,
+		})
+		event, appendErr := appendEventTx(ctx, tx, roomID, eventType, "SYSTEM", nil, nil, payload)
+		if appendErr != nil {
+			return domain.AlertIngestResult{}, appendErr
+		}
+		events = append(events, event)
+		incident.LastSeq = event.RoomSeq
+	}
+
+	alert, err := scanAlert(tx.QueryRow(ctx, `SELECT `+alertColumns+` FROM alerts a WHERE a.source=$1 AND a.fingerprint=$2`, input.Source, input.Fingerprint))
+	if err != nil {
+		return domain.AlertIngestResult{}, translate(err)
+	}
+	if err = tx.Commit(ctx); err != nil {
+		return domain.AlertIngestResult{}, err
+	}
+	return domain.AlertIngestResult{Alert: alert, Incident: incident, CreatedIncident: createdIncident, Changed: changed, Events: events}, nil
+}

@@ -19,9 +19,8 @@ type Config struct {
 	CORSOrigins        []string
 	DemoUserEmail      string
 	DemoUserPassword   string
-	AgentBaseURL       string
-	CoreCallbackURL    string
 	AgentInternalToken string
+	AlertWebhookToken  string
 	ExecutorBaseURL    string
 	ExecutorToken      string
 }
@@ -48,9 +47,8 @@ func Load() (Config, error) {
 		CORSOrigins:        splitCSV(env("CORS_ORIGINS", "http://localhost:3000")),
 		DemoUserEmail:      strings.ToLower(env("DEMO_USER_EMAIL", "demo@relayops.local")),
 		DemoUserPassword:   env("DEMO_USER_PASSWORD", "relayops-demo"),
-		AgentBaseURL:       env("AGENT_BASE_URL", "http://localhost:8000"),
-		CoreCallbackURL:    env("CORE_CALLBACK_BASE_URL", "http://localhost:8080"),
 		AgentInternalToken: env("AGENT_INTERNAL_TOKEN", "local-agent-callback-secret"),
+		AlertWebhookToken:  env("ALERT_WEBHOOK_TOKEN", "local-alert-webhook-secret"),
 		ExecutorBaseURL:    env("EXECUTOR_BASE_URL", "http://localhost:8070"),
 		ExecutorToken:      env("EXECUTOR_INTERNAL_TOKEN", "local-executor-secret"),
 	}

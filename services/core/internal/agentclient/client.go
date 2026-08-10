@@ -48,16 +48,22 @@ func (c *Client) Start(ctx context.Context, run domain.AgentRun, incident domain
 func (c *Client) Verify(ctx context.Context, run domain.AgentRun, incident domain.Incident, toolCallID string) error {
 	body := map[string]any{
 		"run_id": run.ID, "tool_call_id": toolCallID,
-		"incident": map[string]any{"incident_id": incident.ID, "room_id": incident.RoomID, "title": incident.Title, "severity": incident.Severity, "service_name": incident.ServiceName, "environment": incident.Environment},
+		"incident":     map[string]any{"incident_id": incident.ID, "room_id": incident.RoomID, "title": incident.Title, "severity": incident.Severity, "service_name": incident.ServiceName, "environment": incident.Environment},
 		"callback_url": fmt.Sprintf("%s/internal/v1/agent-runs/%s/steps", c.callbackBaseURL, run.ID), "callback_token": c.token,
 	}
 	encoded, _ := json.Marshal(body)
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.baseURL+"/api/v1/verifications", bytes.NewReader(encoded))
-	if err != nil { return err }
+	if err != nil {
+		return err
+	}
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := c.http.Do(req)
-	if err != nil { return err }
+	if err != nil {
+		return err
+	}
 	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusAccepted { return fmt.Errorf("agent verifier returned %s", resp.Status) }
+	if resp.StatusCode != http.StatusAccepted {
+		return fmt.Errorf("agent verifier returned %s", resp.Status)
+	}
 	return nil
 }

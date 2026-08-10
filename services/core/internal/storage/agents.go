@@ -43,6 +43,25 @@ func (s *Store) CreateAgentRun(ctx context.Context, userID, incidentID string, d
 	if err != nil {
 		return domain.AgentRun{}, domain.Incident{}, domain.RoomEvent{}, translate(err)
 	}
+	var alertLabels json.RawMessage
+	if labelErr := tx.QueryRow(ctx, `SELECT labels_json FROM alerts WHERE incident_id=$1 ORDER BY updated_at DESC LIMIT 1`, incident.ID).Scan(&alertLabels); labelErr != nil {
+		alertLabels = json.RawMessage(`{}`)
+	}
+	traceID := runTraceID(run.ID)
+	_ = tx.QueryRow(ctx, `SELECT COALESCE(trace_id,'') FROM room_events WHERE room_id=$1 AND trace_id IS NOT NULL ORDER BY room_seq LIMIT 1`, incident.RoomID).Scan(&traceID)
+	if traceID == "" {
+		traceID = runTraceID(run.ID)
+	}
+	var taskID string
+	if err = tx.QueryRow(ctx, `INSERT INTO agent_tasks(agent_run_id,task_type,input_json,current_stage,max_attempts,deadline_at)
+		VALUES($1,'INVESTIGATION',$2,'QUEUED',3,$3) RETURNING id`, run.ID, agentTaskInput(run, incident, alertLabels, traceID), run.DeadlineAt).Scan(&taskID); err != nil {
+		return domain.AgentRun{}, domain.Incident{}, domain.RoomEvent{}, translate(err)
+	}
+	attributes, _ := json.Marshal(map[string]any{"status": "PENDING", "task_id": taskID})
+	_, _, err = recordTraceTx(ctx, tx, domain.TraceEventInput{TraceID: traceID, RunID: run.ID, TaskID: &taskID, EventKey: "run.started", EventType: "RUN_STARTED", Status: "PENDING", Attributes: attributes})
+	if err != nil {
+		return domain.AgentRun{}, domain.Incident{}, domain.RoomEvent{}, err
+	}
 	payload, _ := json.Marshal(map[string]any{"run_id": run.ID, "status": run.Status, "agents": []string{"metrics", "logs", "deploy", "runbook"}})
 	event, err := appendEventTx(ctx, tx, incident.RoomID, "agent.run.started", "AGENT", nil, nil, payload)
 	if err != nil {

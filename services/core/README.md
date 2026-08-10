@@ -22,7 +22,16 @@ GET   /api/v1/incidents/{id}
 PATCH /api/v1/incidents/{id}/status
 GET   /api/v1/incidents/{id}/events?after_seq=N&limit=100
 POST  /api/v1/incidents/{id}/messages
+POST  /api/v1/incidents/{id}/agent-runs
+POST  /api/v1/agent-runs/{id}/cancel
 GET   /ws?token=...&room_id=...&after_seq=N
+
+POST  /internal/v1/alerts
+POST  /internal/v1/agent-tasks/claim
+POST  /internal/v1/agent-tasks/{id}/heartbeat
+POST  /internal/v1/agent-tasks/{id}/checkpoints
+POST  /internal/v1/agent-tasks/{id}/complete
+POST  /internal/v1/agent-tasks/{id}/fail
 ```
 
 ## 关键事务
@@ -30,4 +39,3 @@ GET   /ws?token=...&room_id=...&after_seq=N
 发送消息时锁定 Room 行，在锁内检查幂等键，再增加序号并插入 RoomEvent。这样并发请求不会生成重复序号，客户端重试也不会产生重复事件。
 
 Phase 2 会在同一事务中增加 Outbox，当前 Repository/API 契约不需要改变。
-

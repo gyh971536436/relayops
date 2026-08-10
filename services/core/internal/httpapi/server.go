@@ -17,41 +17,34 @@ import (
 	"github.com/relayops/relayops/services/core/internal/domain"
 	"github.com/relayops/relayops/services/core/internal/realtime"
 	"github.com/relayops/relayops/services/core/internal/storage"
+	"github.com/relayops/relayops/services/core/internal/telemetry"
 )
 
 type contextKey string
 
 const userKey contextKey = "user"
+const rollbackToolName = "rollback_demo_deployment"
 
 type Server struct {
-	store    *storage.Store
-	auth     *auth.Service
-	hub      *realtime.Hub
-	presence *realtime.Presence
-	logger   *slog.Logger
-	origins  map[string]bool
-	upgrader websocket.Upgrader
-	agent    interface {
-		Start(context.Context, domain.AgentRun, domain.Incident) error
-		Verify(context.Context, domain.AgentRun, domain.Incident, string) error
-	}
-	executor interface {
-		Execute(context.Context, domain.ExecuteToolRequest) (domain.ExecuteToolResult, error)
-	}
+	store         *storage.Store
+	auth          *auth.Service
+	hub           *realtime.Hub
+	presence      *realtime.Presence
+	logger        *slog.Logger
+	origins       map[string]bool
+	upgrader      websocket.Upgrader
 	internalToken string
+	alertToken    string
+	commanderID   string
+	metrics       *telemetry.Metrics
 }
 
-func New(store *storage.Store, authService *auth.Service, hub *realtime.Hub, presence *realtime.Presence, agent interface {
-	Start(context.Context, domain.AgentRun, domain.Incident) error
-	Verify(context.Context, domain.AgentRun, domain.Incident, string) error
-}, executor interface {
-	Execute(context.Context, domain.ExecuteToolRequest) (domain.ExecuteToolResult, error)
-}, internalToken string, logger *slog.Logger, origins []string) *Server {
+func New(store *storage.Store, authService *auth.Service, hub *realtime.Hub, presence *realtime.Presence, internalToken, alertToken, commanderID string, logger *slog.Logger, origins []string) *Server {
 	allowed := make(map[string]bool)
 	for _, origin := range origins {
 		allowed[origin] = true
 	}
-	s := &Server{store: store, auth: authService, hub: hub, presence: presence, agent: agent, executor: executor, internalToken: internalToken, logger: logger, origins: allowed}
+	s := &Server{store: store, auth: authService, hub: hub, presence: presence, internalToken: internalToken, alertToken: alertToken, commanderID: commanderID, logger: logger, origins: allowed, metrics: telemetry.NewMetrics()}
 	s.upgrader = websocket.Upgrader{ReadBufferSize: 4096, WriteBufferSize: 4096, CheckOrigin: func(r *http.Request) bool { return len(allowed) == 0 || allowed[r.Header.Get("Origin")] }}
 	return s
 }
@@ -60,6 +53,7 @@ func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /health/live", s.healthLive)
 	mux.HandleFunc("GET /health/ready", s.healthReady)
+	mux.HandleFunc("GET /metrics", s.prometheusMetrics)
 	mux.HandleFunc("POST /api/v1/auth/login", s.login)
 	mux.HandleFunc("POST /api/v1/auth/refresh", s.refresh)
 	mux.Handle("GET /api/v1/me", s.requireAuth(http.HandlerFunc(s.me)))
@@ -72,37 +66,305 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("POST /api/v1/incidents/{incidentID}/agent-runs", s.requireAuth(http.HandlerFunc(s.startAgentRun)))
 	mux.Handle("GET /api/v1/incidents/{incidentID}/agent-runs/latest", s.requireAuth(http.HandlerFunc(s.getLatestAgentRun)))
 	mux.Handle("GET /api/v1/agent-runs/{runID}/steps", s.requireAuth(http.HandlerFunc(s.listAgentSteps)))
+	mux.Handle("GET /api/v1/agent-runs/{runID}/trace", s.requireAuth(http.HandlerFunc(s.listAgentTrace)))
+	mux.Handle("GET /api/v1/agent-runs/{runID}/metrics-summary", s.requireAuth(http.HandlerFunc(s.agentMetricsSummary)))
+	mux.Handle("POST /api/v1/agent-runs/{runID}/cancel", s.requireAuth(http.HandlerFunc(s.cancelAgentRun)))
+	mux.Handle("POST /api/v1/agent-runs/{runID}/feedback", s.requireAuth(http.HandlerFunc(s.createFeedback)))
+	mux.Handle("POST /api/v1/artifact-releases", s.requireAuth(http.HandlerFunc(s.createArtifactRelease)))
+	mux.Handle("POST /api/v1/artifact-releases/{releaseID}/transition", s.requireAuth(http.HandlerFunc(s.transitionArtifactRelease)))
 	mux.Handle("GET /api/v1/incidents/{incidentID}/remediation", s.requireAuth(http.HandlerFunc(s.getRemediation)))
 	mux.Handle("POST /api/v1/approvals/{approvalID}/decision", s.requireAuth(http.HandlerFunc(s.decideApproval)))
 	mux.HandleFunc("POST /internal/v1/agent-runs/{runID}/steps", s.recordAgentStep)
+	mux.HandleFunc("POST /internal/v1/agent-tasks/claim", s.claimAgentTask)
+	mux.HandleFunc("POST /internal/v1/agent-tasks/{taskID}/heartbeat", s.heartbeatAgentTask)
+	mux.HandleFunc("POST /internal/v1/agent-tasks/{taskID}/checkpoints", s.saveAgentCheckpoint)
+	mux.HandleFunc("POST /internal/v1/agent-tasks/{taskID}/complete", s.completeAgentTask)
+	mux.HandleFunc("POST /internal/v1/agent-tasks/{taskID}/fail", s.failAgentTask)
+	mux.HandleFunc("POST /internal/v1/tool-invocations", s.recordToolInvocation)
+	mux.HandleFunc("POST /internal/v1/trace-events", s.recordTraceEvent)
+	mux.HandleFunc("POST /internal/v1/model-calls", s.recordModelCall)
+	mux.HandleFunc("POST /internal/v1/alerts", s.ingestAlert)
 	mux.HandleFunc("GET /ws", s.websocket)
 	return s.recover(s.requestID(s.logRequests(s.cors(mux))))
 }
 
+func (s *Server) createFeedback(w http.ResponseWriter, r *http.Request) {
+	var input domain.FeedbackInput
+	if !decodeJSON(w, r, &input) {
+		return
+	}
+	value, err := s.store.CreateFeedback(r.Context(), currentUser(r).ID, r.PathValue("runID"), input)
+	if err != nil {
+		writeError(w, err, "create feedback")
+		return
+	}
+	writeJSON(w, http.StatusCreated, map[string]any{"data": value})
+}
+func (s *Server) createArtifactRelease(w http.ResponseWriter, r *http.Request) {
+	user := currentUser(r)
+	if user.SystemRole != "ADMIN" {
+		writeError(w, domain.ErrForbidden, "admin role required")
+		return
+	}
+	var input domain.ArtifactReleaseInput
+	if !decodeJSON(w, r, &input) {
+		return
+	}
+	value, err := s.store.CreateArtifactRelease(r.Context(), user.ID, input)
+	if err != nil {
+		writeError(w, err, "create artifact release")
+		return
+	}
+	writeJSON(w, http.StatusCreated, map[string]any{"data": value})
+}
+func (s *Server) transitionArtifactRelease(w http.ResponseWriter, r *http.Request) {
+	user := currentUser(r)
+	if user.SystemRole != "ADMIN" {
+		writeError(w, domain.ErrForbidden, "admin role required")
+		return
+	}
+	var input domain.ArtifactTransitionInput
+	if !decodeJSON(w, r, &input) {
+		return
+	}
+	value, err := s.store.TransitionArtifactRelease(r.Context(), user.ID, r.PathValue("releaseID"), input)
+	if err != nil {
+		writeError(w, err, "artifact release transition rejected")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"data": value})
+}
+
+func (s *Server) recordToolInvocation(w http.ResponseWriter, r *http.Request) {
+	if !s.requireAgentToken(w, r) {
+		return
+	}
+	var input domain.ToolInvocationInput
+	if !decodeJSON(w, r, &input) {
+		return
+	}
+	value, err := s.store.RecordToolInvocation(r.Context(), input)
+	if err != nil {
+		writeError(w, err, "record tool invocation")
+		return
+	}
+	attributes, _ := json.Marshal(map[string]any{"tool_name": input.ToolName, "policy_decision": input.PolicyDecision, "latency_ms": input.LatencyMS, "error_code": input.ErrorCode})
+	toolID := value.ID
+	traceID := input.TraceID
+	if traceID == "" {
+		traceID = strings.ReplaceAll(input.RunID, "-", "")
+	}
+	_, created, _ := s.store.RecordTraceEvent(r.Context(), domain.TraceEventInput{TraceID: traceID, RunID: input.RunID, TaskID: &input.TaskID, EventKey: "tool." + input.InvocationKey, EventType: "TOOL_INVOCATION", AgentName: &input.AgentName, SkillID: &input.SkillID, SkillVersion: &input.SkillVersion, ToolInvocationID: &toolID, Status: input.Status, Attributes: attributes})
+	if created {
+		s.metrics.TraceWrite()
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"data": value})
+}
+
+func (s *Server) recordTraceEvent(w http.ResponseWriter, r *http.Request) {
+	if !s.requireAgentToken(w, r) {
+		return
+	}
+	var input domain.TraceEventInput
+	if !decodeJSON(w, r, &input) {
+		return
+	}
+	event, created, err := s.store.RecordTraceEvent(r.Context(), input)
+	if err != nil {
+		writeError(w, err, "record trace event")
+		return
+	}
+	if created {
+		s.metrics.TraceWrite()
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"data": event, "created": created})
+}
+func (s *Server) recordModelCall(w http.ResponseWriter, r *http.Request) {
+	if !s.requireAgentToken(w, r) {
+		return
+	}
+	var input domain.ModelCallInput
+	if !decodeJSON(w, r, &input) {
+		return
+	}
+	if err := s.store.RecordModelCall(r.Context(), input); err != nil {
+		writeError(w, err, "record model call")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"data": map[string]string{"status": "recorded"}})
+}
+
+func (s *Server) listAgentTrace(w http.ResponseWriter, r *http.Request) {
+	items, err := s.store.ListTrace(r.Context(), currentUser(r).ID, r.PathValue("runID"))
+	if err != nil {
+		writeError(w, err, "trace not found")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"data": items})
+}
+func (s *Server) agentMetricsSummary(w http.ResponseWriter, r *http.Request) {
+	item, err := s.store.AgentMetricsSummary(r.Context(), currentUser(r).ID, r.PathValue("runID"))
+	if err != nil {
+		writeError(w, err, "metrics not found")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"data": item})
+}
+func (s *Server) prometheusMetrics(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "text/plain; version=0.0.4")
+	snapshot, _ := s.store.PrometheusSnapshot(r.Context())
+	_, _ = w.Write([]byte(s.metrics.Prometheus() + snapshot))
+}
+
+func (s *Server) ingestAlert(w http.ResponseWriter, r *http.Request) {
+	if !validToken(r.Header.Get("X-RelayOps-Alert-Token"), s.alertToken) {
+		writeError(w, domain.ErrUnauthorized, "invalid alert webhook token")
+		return
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, domain.MaxAlertPayloadBytes)
+	var input domain.AlertInput
+	if !decodeJSON(w, r, &input) {
+		return
+	}
+	result, err := s.store.IngestAlert(r.Context(), s.commanderID, input)
+	if err != nil {
+		writeError(w, err, "ingest alert")
+		return
+	}
+	for _, event := range result.Events {
+		s.hub.Publish(event)
+	}
+	status := http.StatusOK
+	if result.CreatedIncident {
+		status = http.StatusCreated
+	}
+	writeJSON(w, status, map[string]any{"data": result})
+}
+
 func (s *Server) startAgentRun(w http.ResponseWriter, r *http.Request) {
-	run, incident, event, err := s.store.CreateAgentRun(r.Context(), currentUser(r).ID, r.PathValue("incidentID"), 30*time.Second)
+	if !canRespond(currentUser(r).SystemRole) {
+		writeError(w, domain.ErrForbidden, "responder role required")
+		return
+	}
+	run, _, event, err := s.store.CreateAgentRun(r.Context(), currentUser(r).ID, r.PathValue("incidentID"), 30*time.Second)
 	if err != nil {
 		writeError(w, err, "cannot start agent run")
 		return
 	}
 	s.hub.Publish(event)
-	if s.agent == nil {
-		failed, failErr := s.store.FailAgentRun(r.Context(), run.ID, errors.New("agent runtime not configured"))
-		if failErr == nil {
-			s.hub.Publish(failed)
-		}
-		writeError(w, errors.New("agent runtime not configured"), "agent runtime unavailable")
-		return
-	}
-	if err = s.agent.Start(r.Context(), run, incident); err != nil {
-		failed, failErr := s.store.FailAgentRun(r.Context(), run.ID, err)
-		if failErr == nil {
-			s.hub.Publish(failed)
-		}
-		writeError(w, err, "agent runtime unavailable")
-		return
-	}
 	writeJSON(w, http.StatusAccepted, map[string]any{"data": run})
+}
+
+func (s *Server) cancelAgentRun(w http.ResponseWriter, r *http.Request) {
+	event, err := s.store.CancelAgentRun(r.Context(), currentUser(r).ID, r.PathValue("runID"))
+	if err != nil {
+		writeError(w, err, "cannot cancel agent run")
+		return
+	}
+	s.hub.Publish(event)
+	writeJSON(w, http.StatusOK, map[string]any{"data": map[string]string{"status": "CANCELLED"}})
+}
+
+func (s *Server) requireAgentToken(w http.ResponseWriter, r *http.Request) bool {
+	if validToken(r.Header.Get("X-RelayOps-Internal-Token"), s.internalToken) {
+		return true
+	}
+	writeError(w, domain.ErrUnauthorized, "invalid agent worker token")
+	return false
+}
+
+func (s *Server) claimAgentTask(w http.ResponseWriter, r *http.Request) {
+	if !s.requireAgentToken(w, r) {
+		return
+	}
+	var input domain.AgentTaskClaimInput
+	if !decodeJSON(w, r, &input) {
+		return
+	}
+	lease, err := s.store.ClaimAgentTask(r.Context(), input)
+	if errors.Is(err, domain.ErrNotFound) {
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+	if err != nil {
+		writeError(w, err, "claim agent task")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"data": lease})
+}
+
+func (s *Server) heartbeatAgentTask(w http.ResponseWriter, r *http.Request) {
+	if !s.requireAgentToken(w, r) {
+		return
+	}
+	var input domain.AgentTaskHeartbeatInput
+	if !decodeJSON(w, r, &input) {
+		return
+	}
+	task, err := s.store.HeartbeatAgentTask(r.Context(), r.PathValue("taskID"), input)
+	if err != nil {
+		writeError(w, err, "heartbeat agent task")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"data": task})
+}
+
+func (s *Server) saveAgentCheckpoint(w http.ResponseWriter, r *http.Request) {
+	if !s.requireAgentToken(w, r) {
+		return
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, (1<<20)+(16<<10))
+	var input domain.AgentCheckpointInput
+	if !decodeJSON(w, r, &input) {
+		return
+	}
+	checkpoint, created, err := s.store.SaveAgentCheckpoint(r.Context(), r.PathValue("taskID"), input)
+	if err != nil {
+		writeError(w, err, "save agent checkpoint")
+		return
+	}
+	attributes, _ := json.Marshal(map[string]any{"stage": input.Stage, "state_sha256": checkpoint.StateSHA256, "graph_version": input.GraphVersion})
+	stage := input.Stage
+	eventKey := "checkpoint." + input.Stage
+	_, traceCreated, _ := s.store.RecordTraceEvent(r.Context(), domain.TraceEventInput{TraceID: strings.ReplaceAll(checkpoint.AgentRunID, "-", ""), RunID: checkpoint.AgentRunID, TaskID: &checkpoint.TaskID, EventKey: eventKey, EventType: "CHECKPOINT", Stage: &stage, SkillID: input.SkillID, SkillVersion: input.SkillVersion, CheckpointID: &checkpoint.ID, Status: "SUCCEEDED", Attributes: attributes})
+	if traceCreated {
+		s.metrics.TraceWrite()
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"data": checkpoint, "created": created})
+}
+
+func (s *Server) completeAgentTask(w http.ResponseWriter, r *http.Request) {
+	if !s.requireAgentToken(w, r) {
+		return
+	}
+	var input domain.AgentTaskCompleteInput
+	if !decodeJSON(w, r, &input) {
+		return
+	}
+	if err := s.store.CompleteAgentTask(r.Context(), r.PathValue("taskID"), input); err != nil {
+		writeError(w, err, "complete agent task")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"data": map[string]string{"status": "SUCCEEDED"}})
+}
+
+func (s *Server) failAgentTask(w http.ResponseWriter, r *http.Request) {
+	if !s.requireAgentToken(w, r) {
+		return
+	}
+	var input domain.AgentTaskFailInput
+	if !decodeJSON(w, r, &input) {
+		return
+	}
+	event, err := s.store.FailAgentTask(r.Context(), r.PathValue("taskID"), input)
+	if err != nil {
+		writeError(w, err, "fail agent task")
+		return
+	}
+	if event != nil {
+		s.hub.Publish(*event)
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"data": map[string]bool{"retrying": event == nil}})
 }
 
 func (s *Server) getLatestAgentRun(w http.ResponseWriter, r *http.Request) {
@@ -124,9 +386,7 @@ func (s *Server) listAgentSteps(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) recordAgentStep(w http.ResponseWriter, r *http.Request) {
-	provided := []byte(r.Header.Get("X-RelayOps-Internal-Token"))
-	expected := []byte(s.internalToken)
-	if len(provided) != len(expected) || subtle.ConstantTimeCompare(provided, expected) != 1 {
+	if !validToken(r.Header.Get("X-RelayOps-Internal-Token"), s.internalToken) {
 		writeError(w, domain.ErrUnauthorized, "invalid internal token")
 		return
 	}
@@ -140,8 +400,14 @@ func (s *Server) recordAgentStep(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if created {
+		attributes, _ := json.Marshal(map[string]any{"step_key": input.StepKey, "step_type": input.StepType, "summary": input.Summary})
+		stage := input.StepType
+		_, traceCreated, _ := s.store.RecordTraceEvent(r.Context(), domain.TraceEventInput{TraceID: strings.ReplaceAll(r.PathValue("runID"), "-", ""), RunID: r.PathValue("runID"), EventKey: "step." + input.StepKey, EventType: "AGENT_STEP", Stage: &stage, AgentName: &input.AgentName, Status: input.Status, Attributes: attributes, OccurredAt: input.OccurredAt})
+		if traceCreated {
+			s.metrics.TraceWrite()
+		}
 		s.hub.Publish(event)
-		if input.StepType == "DIAGNOSIS" && (input.Status == "SUCCEEDED" || input.Status == "PARTIAL") {
+		if input.StepType == "DIAGNOSIS" && input.Status == "SUCCEEDED" && proposesRollback(input.Output) {
 			_, events, proposalCreated, proposalErr := s.store.CreateRemediationProposal(r.Context(), r.PathValue("runID"))
 			if proposalErr != nil {
 				s.logger.Error("create remediation proposal", "run_id", r.PathValue("runID"), "error", proposalErr)
@@ -154,6 +420,21 @@ func (s *Server) recordAgentStep(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"data": step})
+}
+
+func proposesRollback(output json.RawMessage) bool {
+	var diagnosis struct {
+		ProposedTool string `json:"proposed_tool"`
+	}
+	return json.Unmarshal(output, &diagnosis) == nil && diagnosis.ProposedTool == rollbackToolName
+}
+
+func validToken(provided, expected string) bool {
+	left, right := []byte(provided), []byte(expected)
+	return len(left) > 0 && len(right) > 0 && len(left) == len(right) && subtle.ConstantTimeCompare(left, right) == 1
+}
+func canRespond(role string) bool {
+	return role == "RESPONDER" || role == "APPROVER" || role == "ADMIN"
 }
 
 func (s *Server) getRemediation(w http.ResponseWriter, r *http.Request) {
@@ -180,37 +461,7 @@ func (s *Server) decideApproval(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]any{"data": value})
 		return
 	}
-	if s.executor == nil {
-		writeError(w, errors.New("executor not configured"), "executor unavailable")
-		return
-	}
-	if err = s.store.MarkToolRunning(r.Context(), value.ToolCall.ID); err != nil {
-		writeError(w, err, "tool call transition failed")
-		return
-	}
-	result, executeErr := s.executor.Execute(r.Context(), domain.ExecuteToolRequest{ToolCallID: value.ToolCall.ID, ToolName: value.ToolCall.ToolName, Arguments: value.ToolCall.Arguments, IdempotencyKey: value.ToolCall.IdempotencyKey})
-	completionEvent, completeErr := s.store.CompleteTool(r.Context(), value.ToolCall.ID, result, executeErr)
-	if completeErr != nil {
-		writeError(w, completeErr, "persist execution result")
-		return
-	}
-	s.hub.Publish(completionEvent)
-	if executeErr != nil {
-		writeError(w, executeErr, "tool execution failed")
-		return
-	}
-	run, incident, err := s.store.GetAgentRunAndIncident(r.Context(), value.ToolCall.AgentRunID)
-	if err == nil && s.agent != nil {
-		err = s.agent.Verify(r.Context(), run, incident, value.ToolCall.ID)
-	}
-	if err != nil {
-		s.logger.Error("start recovery verification", "tool_call_id", value.ToolCall.ID, "error", err)
-	}
-	updated, getErr := s.store.GetLatestRemediation(r.Context(), currentUser(r).ID, value.ToolCall.IncidentID)
-	if getErr == nil {
-		value = updated
-	}
-	writeJSON(w, http.StatusOK, map[string]any{"data": value})
+	writeJSON(w, http.StatusAccepted, map[string]any{"data": value})
 }
 
 func (s *Server) healthLive(w http.ResponseWriter, _ *http.Request) {
@@ -275,6 +526,10 @@ func (s *Server) getIncident(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"data": item})
 }
 func (s *Server) createIncident(w http.ResponseWriter, r *http.Request) {
+	if !canRespond(currentUser(r).SystemRole) {
+		writeError(w, domain.ErrForbidden, "responder role required")
+		return
+	}
 	var in domain.CreateIncidentInput
 	if !decodeJSON(w, r, &in) {
 		return
@@ -288,6 +543,10 @@ func (s *Server) createIncident(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusCreated, map[string]any{"data": item})
 }
 func (s *Server) transitionIncident(w http.ResponseWriter, r *http.Request) {
+	if !canRespond(currentUser(r).SystemRole) {
+		writeError(w, domain.ErrForbidden, "responder role required")
+		return
+	}
 	var in struct {
 		TargetStatus    string `json:"target_status"`
 		ExpectedVersion int64  `json:"expected_version"`
@@ -319,6 +578,10 @@ func (s *Server) listEvents(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"data": events})
 }
 func (s *Server) postMessage(w http.ResponseWriter, r *http.Request) {
+	if !canRespond(currentUser(r).SystemRole) {
+		writeError(w, domain.ErrForbidden, "responder role required")
+		return
+	}
 	incident, err := s.store.GetIncident(r.Context(), currentUser(r).ID, r.PathValue("incidentID"))
 	if err != nil {
 		writeError(w, err, "incident not found")
@@ -516,14 +779,62 @@ func (s *Server) requestID(next http.Handler) http.Handler {
 		if id == "" {
 			id = uuid.NewString()
 		}
+		traceID := ""
+		parts := strings.Split(r.Header.Get("traceparent"), "-")
+		if len(parts) == 4 && telemetry.ValidTraceID(parts[1]) {
+			traceID = parts[1]
+		}
+		if traceID == "" && telemetry.ValidTraceID(r.Header.Get("X-Trace-ID")) {
+			traceID = r.Header.Get("X-Trace-ID")
+		}
+		if traceID == "" {
+			traceID = telemetry.NewTraceID()
+		}
 		w.Header().Set("X-Request-ID", id)
-		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), contextKey("request_id"), id)))
+		w.Header().Set("traceparent", telemetry.Traceparent(traceID))
+		ctx := context.WithValue(r.Context(), contextKey("request_id"), id)
+		next.ServeHTTP(w, r.WithContext(telemetry.Context(ctx, traceID)))
 	})
+}
+
+type statusWriter struct {
+	http.ResponseWriter
+	status int
+}
+
+func (w *statusWriter) WriteHeader(status int) {
+	if w.status != 0 {
+		return
+	}
+	w.status = status
+	w.ResponseWriter.WriteHeader(status)
+}
+func (w *statusWriter) Write(body []byte) (int, error) {
+	if w.status == 0 {
+		w.WriteHeader(http.StatusOK)
+	}
+	return w.ResponseWriter.Write(body)
 }
 func (s *Server) logRequests(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		start := time.Now()
-		next.ServeHTTP(w, r)
+		if r.URL.Path == "/ws" {
+			next.ServeHTTP(w, r)
+			return
+		}
+		capture := &statusWriter{ResponseWriter: w}
+		next.ServeHTTP(capture, r)
+		status := capture.status
+		if status == 0 {
+			status = http.StatusOK
+		}
+		route := r.Pattern
+		if route == "" {
+			route = r.URL.Path
+		}
+		finished := time.Now()
+		s.metrics.ObserveHTTP(r.Method, route, status, finished.Sub(start))
+		s.metrics.ExportHTTPSpan(r.Context(), r.Method, route, status, start, finished)
 		s.logger.Info("http request", "method", r.Method, "path", r.URL.Path, "duration", time.Since(start))
 	})
 }

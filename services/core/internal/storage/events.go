@@ -3,10 +3,10 @@ package storage
 import (
 	"context"
 	"encoding/json"
-	"strconv"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/relayops/relayops/services/core/internal/domain"
+	"github.com/relayops/relayops/services/core/internal/telemetry"
 )
 
 func appendEventTx(ctx context.Context, tx pgx.Tx, roomID, eventType, actorType string, actorID, clientMessageID *string, payload []byte) (domain.RoomEvent, error) {
@@ -15,9 +15,10 @@ func appendEventTx(ctx context.Context, tx pgx.Tx, roomID, eventType, actorType 
 		return domain.RoomEvent{}, translate(err)
 	}
 	var event domain.RoomEvent
-	err := tx.QueryRow(ctx, `INSERT INTO room_events(room_id,room_seq,event_type,actor_type,actor_id,client_message_id,payload)
-		VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING id,room_id,room_seq,event_type,actor_type,actor_id,client_message_id,payload,trace_id,created_at`,
-		roomID, seq, eventType, actorType, actorID, clientMessageID, payload).
+	traceID := telemetry.TraceID(ctx)
+	err := tx.QueryRow(ctx, `INSERT INTO room_events(room_id,room_seq,event_type,actor_type,actor_id,client_message_id,payload,trace_id)
+		VALUES($1,$2,$3,$4,$5,$6,$7,NULLIF($8,'')) RETURNING id,room_id,room_seq,event_type,actor_type,actor_id,client_message_id,payload,trace_id,created_at`,
+		roomID, seq, eventType, actorType, actorID, clientMessageID, payload, traceID).
 		Scan(&event.ID, &event.RoomID, &event.RoomSeq, &event.EventType, &event.ActorType, &event.ActorID, &event.ClientMessageID, &event.Payload, &event.TraceID, &event.CreatedAt)
 	if err != nil {
 		return domain.RoomEvent{}, err
@@ -27,8 +28,17 @@ func appendEventTx(ctx context.Context, tx pgx.Tx, roomID, eventType, actorType 
 	_, err = tx.Exec(ctx, `INSERT INTO outbox_messages
 		(id,aggregate_type,aggregate_id,event_type,topic,message_key,payload,headers)
 		VALUES($1,'room',$2,$3,'relayops.room-events',$2,$4,$5)`,
-		event.ID, roomID, eventType, payload, json.RawMessage(`{"room_seq":`+strconv.FormatInt(event.RoomSeq, 10)+`}`))
+		event.ID, roomID, eventType, payload, traceHeaders(event.RoomSeq, traceID))
 	return event, err
+}
+
+func traceHeaders(seq int64, traceID string) json.RawMessage {
+	value := map[string]any{"room_seq": seq}
+	if traceID != "" {
+		value["traceparent"] = telemetry.Traceparent(traceID)
+	}
+	body, _ := json.Marshal(value)
+	return body
 }
 
 func (s *Store) AppendMessage(ctx context.Context, userID, roomID string, input domain.MessageInput) (domain.RoomEvent, bool, error) {

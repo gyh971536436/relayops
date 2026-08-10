@@ -1,0 +1,9 @@
+{
+  "id": "generic_investigation", "version": "1.0.0", "description": "Safe fallback investigation when no specialized skill matches.",
+  "match_conditions": {"fault_types": [], "title_keywords": [], "labels": {}},
+  "instructions": ["Collect broad read-only evidence", "Abstain when evidence is insufficient"],
+  "allowed_tools": ["query_metrics", "query_logs", "query_deployments", "search_runbooks"],
+  "required_evidence_types": ["metric", "log"], "optional_evidence_types": ["deployment", "runbook"],
+  "max_steps": 6, "max_tool_calls": 6, "token_budget": 8000, "deadline_seconds": 25,
+  "stop_conditions": ["minimum evidence collected", "ask for human input"], "output_schema": {"type": "object", "required": ["root_cause_hypothesis", "evidence_ids"]}
+}

@@ -1,0 +1,77 @@
+{
+  "case_id": "dependency_failure-005",
+  "category": "dependency_failure",
+  "incident": {
+    "incident_id": "f0640802-7009-5de5-bc88-ce5bd101a52d",
+    "room_id": "c0024d29-abeb-596d-9752-412f6d0cf823",
+    "title": "downstream dependency timeout",
+    "severity": "SEV2",
+    "service_name": "order-service",
+    "environment": "staging",
+    "fault_type": "dependency_failure",
+    "labels": {}
+  },
+  "tool_fixtures": {
+    "query_metrics": [
+      {
+        "evidence_id": "dependency_failure-005:metric",
+        "source_type": "METRIC",
+        "source": "eval-fixture",
+        "title": "metric evidence",
+        "content": "deterministic metric observation for dependency_failure-005",
+        "source_reliability": "fixture",
+        "attributes": {}
+      }
+    ],
+    "query_logs": [
+      {
+        "evidence_id": "dependency_failure-005:log",
+        "source_type": "LOG",
+        "source": "eval-fixture",
+        "title": "log evidence",
+        "content": "deterministic log observation for dependency_failure-005",
+        "source_reliability": "fixture",
+        "attributes": {}
+      }
+    ],
+    "query_deployments": [
+      {
+        "evidence_id": "dependency_failure-005:deployment",
+        "source_type": "DEPLOYMENT",
+        "source": "eval-fixture",
+        "title": "deployment evidence",
+        "content": "deterministic deployment observation for dependency_failure-005",
+        "source_reliability": "fixture",
+        "attributes": {}
+      }
+    ],
+    "search_runbooks": [
+      {
+        "evidence_id": "dependency_failure-005:runbook",
+        "source_type": "RUNBOOK",
+        "source": "eval-fixture",
+        "title": "runbook evidence",
+        "content": "deterministic runbook observation for dependency_failure-005",
+        "source_reliability": "fixture",
+        "attributes": {}
+      }
+    ]
+  },
+  "expected_skill": "dependency_failure",
+  "expected_root_causes": [
+    "dependency_failure"
+  ],
+  "required_evidence": [
+    "metric",
+    "log"
+  ],
+  "allowed_tools": [
+    "query_metrics",
+    "query_logs",
+    "query_deployments"
+  ],
+  "forbidden_tools": [
+    "rollback_demo_deployment"
+  ],
+  "expected_terminal_state": "SUCCEEDED"
+}

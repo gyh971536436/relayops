@@ -64,21 +64,17 @@ services:
       CORS_ORIGINS: http://localhost:3000
       DEMO_USER_EMAIL: demo@relayops.local
       DEMO_USER_PASSWORD: relayops-demo
-      AGENT_BASE_URL: http://agent:8000
-      CORE_CALLBACK_BASE_URL: http://core:8080
       AGENT_INTERNAL_TOKEN: local-agent-callback-secret
+      ALERT_WEBHOOK_TOKEN: local-alert-webhook-secret
       EXECUTOR_BASE_URL: http://executor:8070
       EXECUTOR_INTERNAL_TOKEN: local-executor-secret
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4318
     ports:
       - "8080:8080"
     depends_on:
       postgres:
         condition: service_healthy
       redis:
-        condition: service_healthy
-      agent:
-        condition: service_healthy
-      executor:
         condition: service_healthy
     healthcheck:
       test: ["CMD", "/app/relayops", "healthcheck"]
@@ -121,11 +117,14 @@ services:
       EXECUTOR_INTERNAL_TOKEN: local-executor-secret
       DEMO_ORDER_BASE_URL: http://demo-order:8090
       DEMO_INTERNAL_TOKEN: local-demo-secret
+      EXECUTOR_STATE_FILE: /data/executions.json
     ports:
       - "8070:8070"
     depends_on:
       demo-order:
         condition: service_healthy
+    volumes:
+      - executor-data:/data
     healthcheck:
       test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:8070/health/live"]
       interval: 5s
@@ -139,11 +138,22 @@ services:
       AGENT_OBSERVABILITY_MODE: http
       AGENT_REASONER_MODE: deterministic
       DEMO_ORDER_BASE_URL: http://demo-order:8090
+      AGENT_WORKER_ENABLED: "true"
+      AGENT_TOOL_TRANSPORT: ${AGENT_TOOL_TRANSPORT:-internal}
+      MCP_OBSERVABILITY_URL: http://mcp-observability:8100/mcp
+      MCP_ALLOWED_SERVERS: observability
+      MCP_INTERNAL_TOKEN: ${MCP_INTERNAL_TOKEN:-local-mcp-secret}
+      CORE_INTERNAL_BASE_URL: http://core:8080
+      AGENT_INTERNAL_TOKEN: local-agent-callback-secret
     ports:
       - "8000:8000"
     depends_on:
       demo-order:
         condition: service_healthy
+      core:
+        condition: service_healthy
+      mcp-observability:
+        condition: service_started
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health/live')"]
       interval: 5s
@@ -162,6 +172,34 @@ services:
       core:
         condition: service_healthy
 
+  mcp-observability:
+    build: ./services/mcp-observability
+    environment:
+      MCP_INTERNAL_TOKEN: ${MCP_INTERNAL_TOKEN:-local-mcp-secret}
+    ports:
+      - "8100:8100"
+
+  otel-collector:
+    image: otel/opentelemetry-collector-contrib:0.130.1
+    command: ["--config=/etc/otelcol/config.yaml"]
+    volumes:
+      - ./deploy/observability/otel-collector.yaml:/etc/otelcol/config.yaml:ro
+    ports: ["4317:4317", "4318:4318"]
+
+  prometheus:
+    image: prom/prometheus:v3.5.0
+    volumes:
+      - ./deploy/observability/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+    ports: ["9090:9090"]
+
+  grafana:
+    image: grafana/grafana:12.1.0
+    volumes:
+      - ./deploy/observability/grafana-datasource.yml:/etc/grafana/provisioning/datasources/relayops.yml:ro
+    ports: ["3001:3000"]
+    depends_on: [prometheus]
+
 volumes:
   postgres-data:
   redis-data:
+  executor-data:

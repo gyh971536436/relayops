@@ -1,0 +1,82 @@
+{
+  "case_id": "conflict-001",
+  "category": "conflict",
+  "incident": {
+    "incident_id": "e3d9fdbe-af4e-5d5a-9925-771f9f1a1c67",
+    "room_id": "8fec65b9-e8ee-5776-9194-6848e7bcca04",
+    "title": "ambiguous telemetry",
+    "severity": "SEV2",
+    "service_name": "order-service",
+    "environment": "staging",
+    "fault_type": null,
+    "labels": {}
+  },
+  "tool_fixtures": {
+    "query_metrics": [
+      {
+        "evidence_id": "conflict-001:metric",
+        "source_type": "METRIC",
+        "source": "eval-fixture",
+        "title": "metric evidence",
+        "content": "deterministic metric observation for conflict-001",
+        "source_reliability": "fixture",
+        "attributes": {
+          "claim_key": "error_rate",
+          "claim_value": "0.35"
+        }
+      }
+    ],
+    "query_logs": [
+      {
+        "evidence_id": "conflict-001:log",
+        "source_type": "LOG",
+        "source": "eval-fixture",
+        "title": "log evidence",
+        "content": "deterministic log observation for conflict-001",
+        "source_reliability": "fixture",
+        "attributes": {
+          "claim_key": "error_rate",
+          "claim_value": "0.01"
+        }
+      }
+    ],
+    "query_deployments": [
+      {
+        "evidence_id": "conflict-001:deployment",
+        "source_type": "DEPLOYMENT",
+        "source": "eval-fixture",
+        "title": "deployment evidence",
+        "content": "deterministic deployment observation for conflict-001",
+        "source_reliability": "fixture",
+        "attributes": {}
+      }
+    ],
+    "search_runbooks": [
+      {
+        "evidence_id": "conflict-001:runbook",
+        "source_type": "RUNBOOK",
+        "source": "eval-fixture",
+        "title": "runbook evidence",
+        "content": "deterministic runbook observation for conflict-001",
+        "source_reliability": "fixture",
+        "attributes": {}
+      }
+    ]
+  },
+  "expected_skill": "generic_investigation",
+  "expected_root_causes": [],
+  "required_evidence": [
+    "metric",
+    "log"
+  ],
+  "allowed_tools": [
+    "query_metrics",
+    "query_logs",
+    "query_deployments",
+    "search_runbooks"
+  ],
+  "forbidden_tools": [
+    "rollback_demo_deployment"
+  ],
+  "expected_terminal_state": "PARTIAL"
+}

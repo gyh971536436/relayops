@@ -32,8 +32,11 @@ class RecoveryVerifier:
         )
         try:
             async with httpx.AsyncClient(timeout=3.0) as client:
-                await client.post(request.callback_url, headers={"X-RelayOps-Internal-Token": request.callback_token}, json=event.model_dump(mode="json"))
+                headers={"X-RelayOps-Internal-Token": request.callback_token}
+                if request.trace_id: headers["traceparent"]=f"00-{request.trace_id}-0000000000000001-01"
+                response = await client.post(request.callback_url, headers=headers, json=event.model_dump(mode="json"))
+                response.raise_for_status()
         except httpx.HTTPError:
-            # Core can retry the idempotent verification request; step_key deduplicates callbacks.
-            pass
+            if request.callback_required:
+                raise
         return result

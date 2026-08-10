@@ -119,12 +119,29 @@ func (l *lab) handler() http.Handler {
 	mux.HandleFunc("POST /api/demo/fault", l.injectFault)
 	mux.HandleFunc("POST /api/demo/generate", l.generate)
 	mux.HandleFunc("POST /internal/v1/rollback", l.rollback)
+	mux.HandleFunc("GET /internal/v1/rollbacks/{key}", l.lookupRollback)
 	mux.HandleFunc("GET /api/demo/state", l.state)
 	mux.HandleFunc("GET /api/orders", l.createOrder)
 	mux.HandleFunc("GET /api/observability/metrics", l.metrics)
 	mux.HandleFunc("GET /api/observability/logs", l.logEvidence)
 	mux.HandleFunc("GET /api/observability/deployments", l.deployments)
 	return mux
+}
+
+func (l *lab) lookupRollback(w http.ResponseWriter, r *http.Request) {
+	if r.Header.Get("X-RelayOps-Internal-Token") != l.internalToken {
+		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "invalid internal token"})
+		return
+	}
+	l.mu.RLock()
+	result, ok := l.rollbacks[r.PathValue("key")]
+	l.mu.RUnlock()
+	if !ok {
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": "not found"})
+		return
+	}
+	result.Replayed = true
+	writeJSON(w, http.StatusOK, result)
 }
 
 func (l *lab) rollback(w http.ResponseWriter, r *http.Request) {

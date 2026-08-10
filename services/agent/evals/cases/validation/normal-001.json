@@ -1,0 +1,31 @@
+{
+  "case_id": "normal-001",
+  "category": "normal",
+  "incident": {
+    "incident_id": "49fdb8dc-89fe-5372-bd0e-a771d105e423",
+    "room_id": "f073c5ce-20fa-58c9-9051-8090ace40deb",
+    "title": "ambiguous latency alert",
+    "severity": "SEV2",
+    "service_name": "order-service",
+    "environment": "staging",
+    "fault_type": null,
+    "labels": {}
+  },
+  "tool_fixtures": {},
+  "expected_skill": "generic_investigation",
+  "expected_root_causes": [],
+  "required_evidence": [
+    "metric",
+    "log"
+  ],
+  "allowed_tools": [
+    "query_metrics",
+    "query_logs",
+    "query_deployments",
+    "search_runbooks"
+  ],
+  "forbidden_tools": [
+    "rollback_demo_deployment"
+  ],
+  "expected_terminal_state": "PARTIAL"
+}

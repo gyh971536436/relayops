@@ -89,8 +89,8 @@ func (s *Store) EnsureDemoUser(ctx context.Context, email, password string) erro
 	if err != nil {
 		return err
 	}
-	_, err = s.pool.Exec(ctx, `INSERT INTO users(email, display_name, password_hash)
-		VALUES(lower($1), 'Lin Chen', $2) ON CONFLICT(email) DO NOTHING`, email, string(hash))
+	_, err = s.pool.Exec(ctx, `INSERT INTO users(email, display_name, password_hash,system_role)
+		VALUES(lower($1), 'Lin Chen', $2,'ADMIN') ON CONFLICT(email) DO UPDATE SET system_role='ADMIN'`, email, string(hash))
 	return err
 }
 

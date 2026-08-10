@@ -40,6 +40,7 @@ type Claims struct {
 	Email       string `json:"email"`
 	DisplayName string `json:"display_name"`
 	TokenType   string `json:"token_type"`
+	SystemRole  string `json:"system_role"`
 	jwt.RegisteredClaims
 }
 
@@ -80,14 +81,14 @@ func (s *Service) ParseAccessToken(raw string) (domain.User, error) {
 	if err != nil || !token.Valid || claims.TokenType != "access" || claims.Subject == "" {
 		return domain.User{}, domain.ErrUnauthorized
 	}
-	return domain.User{ID: claims.Subject, Email: claims.Email, DisplayName: claims.DisplayName}, nil
+	return domain.User{ID: claims.Subject, Email: claims.Email, DisplayName: claims.DisplayName, SystemRole: claims.SystemRole}, nil
 }
 
 func (s *Service) issue(ctx context.Context, user domain.User, suppliedRefresh *string) (Tokens, error) {
 	now := s.now()
 	expires := now.Add(s.accessTTL)
 	claims := Claims{
-		Email: user.Email, DisplayName: user.DisplayName, TokenType: "access",
+		Email: user.Email, DisplayName: user.DisplayName, TokenType: "access", SystemRole: user.SystemRole,
 		RegisteredClaims: jwt.RegisteredClaims{
 			Subject: user.ID, IssuedAt: jwt.NewNumericDate(now), ExpiresAt: jwt.NewNumericDate(expires),
 		},

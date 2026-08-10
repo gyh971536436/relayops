@@ -2,7 +2,9 @@ package main
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"crypto/subtle"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -10,6 +12,7 @@ import (
 	"log/slog"
 	"net/http"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -33,17 +36,42 @@ type server struct {
 	token, demoURL, demoToken string
 	http                      *http.Client
 	mu                        sync.Mutex
-	results                   map[string]executeResult
+	results                   map[string]storedResult
+	stateFile                 string
+}
+type storedResult struct {
+	RequestSHA256 string        `json:"request_sha256"`
+	Result        executeResult `json:"result"`
 }
 
 func newServer(token, demoURL, demoToken string) *server {
-	return &server{token: token, demoURL: strings.TrimRight(demoURL, "/"), demoToken: demoToken, http: &http.Client{Timeout: 5 * time.Second}, results: make(map[string]executeResult)}
+	return &server{token: token, demoURL: strings.TrimRight(demoURL, "/"), demoToken: demoToken, http: &http.Client{Timeout: 5 * time.Second}, results: make(map[string]storedResult)}
+}
+
+func newPersistentServer(token, demoURL, demoToken, stateFile string) (*server, error) {
+	s := newServer(token, demoURL, demoToken)
+	s.stateFile = stateFile
+	if stateFile == "" {
+		return s, nil
+	}
+	body, err := os.ReadFile(stateFile)
+	if errors.Is(err, os.ErrNotExist) {
+		return s, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if len(body) > 0 && json.Unmarshal(body, &s.results) != nil {
+		return nil, errors.New("invalid executor state file")
+	}
+	return s, nil
 }
 
 func (s *server) handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /health/live", func(w http.ResponseWriter, _ *http.Request) { writeJSON(w, 200, map[string]string{"status": "ok"}) })
 	mux.HandleFunc("POST /internal/v1/executions", s.execute)
+	mux.HandleFunc("GET /internal/v1/executions/{key}", s.lookup)
 	return mux
 }
 
@@ -61,13 +89,19 @@ func (s *server) execute(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 422, map[string]string{"error": err.Error()})
 		return
 	}
+	requestHash := hashRequest(input)
 	// Serialize by idempotency key. A production version would use Redis/DB because
 	// process memory only protects one replica; demo-order provides the durable side-effect guard.
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if existing, ok := s.results[input.IdempotencyKey]; ok {
-		existing.Replayed = true
-		writeJSON(w, 200, map[string]any{"data": existing})
+		if existing.RequestSHA256 != requestHash {
+			writeJSON(w, http.StatusConflict, map[string]string{"error": "idempotency key reused with different request"})
+			return
+		}
+		result := existing.Result
+		result.Replayed = true
+		writeJSON(w, 200, map[string]any{"data": result})
 		return
 	}
 	request, _ := http.NewRequestWithContext(r.Context(), http.MethodPost, s.demoURL+"/internal/v1/rollback", bytes.NewReader(input.Arguments))
@@ -90,8 +124,70 @@ func (s *server) execute(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	result := executeResult{ExecutionID: input.ToolCallID, Status: "SUCCEEDED", Output: body}
-	s.results[input.IdempotencyKey] = result
+	s.results[input.IdempotencyKey] = storedResult{RequestSHA256: requestHash, Result: result}
+	if err = s.persist(); err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "persist execution result"})
+		return
+	}
 	writeJSON(w, 200, map[string]any{"data": result})
+}
+
+func (s *server) lookup(w http.ResponseWriter, r *http.Request) {
+	if !constantEqual(r.Header.Get("X-RelayOps-Internal-Token"), s.token) {
+		writeJSON(w, 401, map[string]string{"error": "invalid internal token"})
+		return
+	}
+	key := r.PathValue("key")
+	s.mu.Lock()
+	stored, ok := s.results[key]
+	s.mu.Unlock()
+	if !ok {
+		request, _ := http.NewRequestWithContext(r.Context(), http.MethodGet, s.demoURL+"/internal/v1/rollbacks/"+key, nil)
+		request.Header.Set("X-RelayOps-Internal-Token", s.demoToken)
+		response, err := s.http.Do(request)
+		if err != nil {
+			writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "target reconciliation unavailable"})
+			return
+		}
+		defer response.Body.Close()
+		if response.StatusCode == http.StatusNotFound {
+			writeJSON(w, http.StatusNotFound, map[string]string{"error": "not found"})
+			return
+		}
+		body, _ := io.ReadAll(io.LimitReader(response.Body, 32<<10))
+		if response.StatusCode != http.StatusOK || !json.Valid(body) {
+			writeJSON(w, http.StatusBadGateway, map[string]string{"error": "invalid target reconciliation response"})
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"data": executeResult{ExecutionID: key, Status: "SUCCEEDED", Replayed: true, Output: body}})
+		return
+	}
+	result := stored.Result
+	result.Replayed = true
+	writeJSON(w, 200, map[string]any{"data": result})
+}
+func hashRequest(input executeRequest) string {
+	var compact bytes.Buffer
+	_ = json.Compact(&compact, input.Arguments)
+	sum := sha256.Sum256(append([]byte(input.ToolName+":"), compact.Bytes()...))
+	return hex.EncodeToString(sum[:])
+}
+func (s *server) persist() error {
+	if s.stateFile == "" {
+		return nil
+	}
+	body, err := json.Marshal(s.results)
+	if err != nil {
+		return err
+	}
+	if err = os.MkdirAll(filepath.Dir(s.stateFile), 0700); err != nil {
+		return err
+	}
+	temp := s.stateFile + ".tmp"
+	if err = os.WriteFile(temp, body, 0600); err != nil {
+		return err
+	}
+	return os.Rename(temp, s.stateFile)
 }
 
 func validate(input executeRequest) error {
@@ -115,7 +211,7 @@ func validate(input executeRequest) error {
 }
 
 func constantEqual(left, right string) bool {
-	return len(left) == len(right) && subtle.ConstantTimeCompare([]byte(left), []byte(right)) == 1
+	return len(left) > 0 && len(right) > 0 && len(left) == len(right) && subtle.ConstantTimeCompare([]byte(left), []byte(right)) == 1
 }
 func writeJSON(w http.ResponseWriter, status int, value any) {
 	w.Header().Set("Content-Type", "application/json")
@@ -125,7 +221,12 @@ func writeJSON(w http.ResponseWriter, status int, value any) {
 
 func main() {
 	addr := getenv("HTTP_ADDR", ":8070")
-	handler := newServer(getenv("EXECUTOR_INTERNAL_TOKEN", "local-executor-secret"), getenv("DEMO_ORDER_BASE_URL", "http://localhost:8090"), getenv("DEMO_INTERNAL_TOKEN", "local-demo-secret")).handler()
+	service, err := newPersistentServer(getenv("EXECUTOR_INTERNAL_TOKEN", "local-executor-secret"), getenv("DEMO_ORDER_BASE_URL", "http://localhost:8090"), getenv("DEMO_INTERNAL_TOKEN", "local-demo-secret"), getenv("EXECUTOR_STATE_FILE", "/data/executions.json"))
+	if err != nil {
+		slog.Error("load executor state", "error", err)
+		os.Exit(1)
+	}
+	handler := service.handler()
 	slog.Info("relayops executor listening", "addr", addr)
 	if err := http.ListenAndServe(addr, handler); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		slog.Error("executor stopped", "error", err)

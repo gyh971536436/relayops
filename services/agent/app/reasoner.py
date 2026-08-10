@@ -1,31 +1,52 @@
 from __future__ import annotations
 
 import json
-from typing import Protocol
+import hashlib
+import time
+from datetime import datetime, timezone
+from typing import Any, Awaitable, Callable, Protocol
 
 from openai import AsyncOpenAI
 
-from .models import Diagnosis, Evidence, IncidentContext, SpecialistAnalysis
+from .models import Diagnosis, Evidence, IncidentContext, SpecialistAnalysis, StartRunRequest
 
 
 class Reasoner(Protocol):
-    async def analyze(self, agent: str, incident: IncidentContext, evidence: list[Evidence]) -> SpecialistAnalysis: ...
-    async def diagnose(self, incident: IncidentContext, evidence: list[Evidence], partial_agents: list[str]) -> Diagnosis: ...
+    async def analyze(self, agent: str, incident: IncidentContext, evidence: list[Evidence], request: StartRunRequest | None = None) -> SpecialistAnalysis: ...
+    async def diagnose(self, incident: IncidentContext, evidence: list[Evidence], partial_agents: list[str], request: StartRunRequest | None = None) -> Diagnosis: ...
 
 
 class DeterministicReasoner:
     """Reproducible offline mode; it never invents evidence outside tool output."""
 
-    async def analyze(self, agent: str, incident: IncidentContext, evidence: list[Evidence]) -> SpecialistAnalysis:
+    async def analyze(self, agent: str, incident: IncidentContext, evidence: list[Evidence], request: StartRunRequest | None = None) -> SpecialistAnalysis:
         summaries = {
             "metrics": "错误率与延迟在 v42 发布后显著升高",
             "logs": "失败日志集中于区域货币归一化错误",
             "deploy": "异常窗口与 v42 全量发布高度重合",
             "runbook": "找到发布回归和区域错误处置 Runbook",
         }
+        if incident.fault_type == "database_pool_saturation":
+            summaries.update({"metrics": "连接池等待与请求延迟同步升高", "logs": "日志出现连接池耗尽和连接超时",
+                "deploy": "检查连接池配置和发布变更", "runbook": "找到数据库连接池处置 Runbook"})
+        elif incident.fault_type == "dependency_failure":
+            summaries.update({"metrics": "下游调用错误率和延迟升高", "logs": "日志指向明确的下游依赖失败",
+                "deploy": "本服务无同期发布可作为反证", "runbook": "找到依赖故障处置 Runbook"})
         return SpecialistAnalysis(summary=summaries[agent], confidence=0.9 if evidence else 0.2)
 
-    async def diagnose(self, incident: IncidentContext, evidence: list[Evidence], partial_agents: list[str]) -> Diagnosis:
+    async def diagnose(self, incident: IncidentContext, evidence: list[Evidence], partial_agents: list[str], request: StartRunRequest | None = None) -> Diagnosis:
+        if incident.fault_type == "database_pool_saturation":
+            return Diagnosis(summary="连接池等待和超时证据支持数据库连接池耗尽。",
+                root_cause_hypothesis="database_pool_saturation", confidence=0.9 if len(evidence) >= 2 else 0.4,
+                evidence_ids=[item.evidence_id for item in evidence],
+                recommended_action="核对连接池上限、慢查询和流量变化，证据充分前不回滚。",
+                limitations=[f"未完成的调查分支: {', '.join(partial_agents)}"] if partial_agents else [])
+        if incident.fault_type == "dependency_failure":
+            return Diagnosis(summary="错误和延迟集中于下游依赖，本服务发布不是主要解释。",
+                root_cause_hypothesis="dependency_failure", confidence=0.9 if len(evidence) >= 2 else 0.4,
+                evidence_ids=[item.evidence_id for item in evidence],
+                recommended_action="联系依赖方并启用既有降级策略，不执行本服务回滚。",
+                limitations=[f"未完成的调查分支: {', '.join(partial_agents)}"] if partial_agents else [])
         return Diagnosis(
             summary="order-service 的 v42 发布引入区域货币归一化回归，导致 SG 请求大量返回 5xx。",
             root_cause_hypothesis="v42 的 currency normalization refactor 无法识别部分 SG region code。",
@@ -39,28 +60,32 @@ class DeterministicReasoner:
 class OpenAIReasoner:
     """Optional real-model mode using Responses API structured Pydantic output."""
 
-    def __init__(self, model: str, client: AsyncOpenAI | None = None) -> None:
+    def __init__(self, model: str, client: AsyncOpenAI | None = None, audit_sink: Callable[[dict[str, Any]], Awaitable[None]] | None = None) -> None:
         if not model:
             raise ValueError("OPENAI_MODEL is required in openai mode")
         self.model = model
         self.client = client or AsyncOpenAI()
+        self.audit_sink = audit_sink
 
-    async def analyze(self, agent: str, incident: IncidentContext, evidence: list[Evidence]) -> SpecialistAnalysis:
+    async def analyze(self, agent: str, incident: IncidentContext, evidence: list[Evidence], request: StartRunRequest | None = None) -> SpecialistAnalysis:
+        started=datetime.now(timezone.utc);clock=time.monotonic();input_value=json.dumps({"incident":incident.model_dump(mode="json"),"evidence":[item.model_dump(mode="json") for item in evidence]})
         response = await self.client.responses.parse(
             model=self.model,
             instructions=f"You are the RelayOps {agent} specialist. Analyze only supplied evidence. Do not invent observations. State uncertainty.",
-            input=json.dumps({"incident": incident.model_dump(mode="json"), "evidence": [item.model_dump(mode="json") for item in evidence]}),
+            input=input_value,
             text_format=SpecialistAnalysis,
         )
         if response.output_parsed is None:
             raise RuntimeError("model refused or returned no specialist analysis")
+        await self._audit(request,f"analyze.{agent}",agent,input_value,response.output_parsed.model_dump_json(),response,started,clock)
         return response.output_parsed
 
-    async def diagnose(self, incident: IncidentContext, evidence: list[Evidence], partial_agents: list[str]) -> Diagnosis:
+    async def diagnose(self, incident: IncidentContext, evidence: list[Evidence], partial_agents: list[str], request: StartRunRequest | None = None) -> Diagnosis:
+        started=datetime.now(timezone.utc);clock=time.monotonic();input_value=json.dumps({"incident":incident.model_dump(mode="json"),"evidence":[item.model_dump(mode="json") for item in evidence],"partial_agents":partial_agents})
         response = await self.client.responses.parse(
             model=self.model,
             instructions="You are the RelayOps coordinator. Use only supplied evidence IDs. Recommendations are read-only proposals; never claim an action was executed.",
-            input=json.dumps({"incident": incident.model_dump(mode="json"), "evidence": [item.model_dump(mode="json") for item in evidence], "partial_agents": partial_agents}),
+            input=input_value,
             text_format=Diagnosis,
         )
         if response.output_parsed is None:
@@ -68,4 +93,9 @@ class OpenAIReasoner:
         allowed = {item.evidence_id for item in evidence}
         if not set(response.output_parsed.evidence_ids).issubset(allowed):
             raise RuntimeError("model cited evidence outside the supplied set")
+        await self._audit(request,"diagnose","coordinator",input_value,response.output_parsed.model_dump_json(),response,started,clock)
         return response.output_parsed
+
+    async def _audit(self,request:StartRunRequest|None,call_key:str,agent:str,input_value:str,output_value:str,response:Any,started:datetime,clock:float)->None:
+        if self.audit_sink is None or request is None or request.task_id is None:return
+        usage=getattr(response,"usage",None);await self.audit_sink({"trace_id":request.trace_id,"run_id":str(request.run_id),"call_key":call_key,"stage":call_key.split('.')[0],"agent_name":agent,"model":self.model,"prompt_version":"v1","request_sha256":hashlib.sha256(input_value.encode()).hexdigest(),"response_sha256":hashlib.sha256(output_value.encode()).hexdigest(),"input_tokens":getattr(usage,"input_tokens",0) if usage else 0,"output_tokens":getattr(usage,"output_tokens",0) if usage else 0,"latency_ms":int((time.monotonic()-clock)*1000),"status":"SUCCEEDED","started_at":started.isoformat(),"finished_at":datetime.now(timezone.utc).isoformat()})

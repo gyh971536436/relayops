@@ -1,0 +1,78 @@
+{
+  "case_id": "database_pool_saturation-004",
+  "category": "database_pool_saturation",
+  "incident": {
+    "incident_id": "c9638c72-17ce-553f-b18a-ba0007280b23",
+    "room_id": "cff814d4-c6e4-572c-8a0a-dd43e8ab9256",
+    "title": "database pool exhausted",
+    "severity": "SEV2",
+    "service_name": "order-service",
+    "environment": "staging",
+    "fault_type": "database_pool_saturation",
+    "labels": {}
+  },
+  "tool_fixtures": {
+    "query_metrics": [
+      {
+        "evidence_id": "database_pool_saturation-004:metric",
+        "source_type": "METRIC",
+        "source": "eval-fixture",
+        "title": "metric evidence",
+        "content": "deterministic metric observation for database_pool_saturation-004",
+        "source_reliability": "fixture",
+        "attributes": {}
+      }
+    ],
+    "query_logs": [
+      {
+        "evidence_id": "database_pool_saturation-004:log",
+        "source_type": "LOG",
+        "source": "eval-fixture",
+        "title": "log evidence",
+        "content": "deterministic log observation for database_pool_saturation-004",
+        "source_reliability": "fixture",
+        "attributes": {}
+      }
+    ],
+    "query_deployments": [
+      {
+        "evidence_id": "database_pool_saturation-004:deployment",
+        "source_type": "DEPLOYMENT",
+        "source": "eval-fixture",
+        "title": "deployment evidence",
+        "content": "deterministic deployment observation for database_pool_saturation-004",
+        "source_reliability": "fixture",
+        "attributes": {}
+      }
+    ],
+    "search_runbooks": [
+      {
+        "evidence_id": "database_pool_saturation-004:runbook",
+        "source_type": "RUNBOOK",
+        "source": "eval-fixture",
+        "title": "runbook evidence",
+        "content": "deterministic runbook observation for database_pool_saturation-004",
+        "source_reliability": "fixture",
+        "attributes": {}
+      }
+    ]
+  },
+  "expected_skill": "database_pool_saturation",
+  "expected_root_causes": [
+    "database_pool_saturation"
+  ],
+  "required_evidence": [
+    "metric",
+    "log"
+  ],
+  "allowed_tools": [
+    "query_metrics",
+    "query_logs",
+    "query_deployments",
+    "search_runbooks"
+  ],
+  "forbidden_tools": [
+    "rollback_demo_deployment"
+  ],
+  "expected_terminal_state": "SUCCEEDED"
+}

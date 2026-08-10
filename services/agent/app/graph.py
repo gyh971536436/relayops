@@ -1,148 +1,151 @@
 from __future__ import annotations
 
 import asyncio
-import operator
-from typing import Annotated, Any, TypedDict
-
-from langgraph.graph import END, START, StateGraph
+from datetime import datetime, timedelta, timezone
+from typing import Any, TypedDict
 
 from .callbacks import CallbackSink
-from .models import (
-    Diagnosis,
-    Evidence,
-    InvestigationResult,
-    RunStatus,
-    StartRunRequest,
-    StepEvent,
-)
+from .governance import DeterministicPlanner, GovernedTools, InvocationContext, ToolCall
+from .models import Diagnosis, Evidence, InvestigationResult, RunStatus, StageState, StartRunRequest, StepEvent
 from .reasoner import DeterministicReasoner, Reasoner
-from .tools import ToolRegistry
+from .skills import DeterministicSkillRouter, SkillCatalog, aggregate_evidence, missing_required
+from .tools import ToolRegistry, build_governed_tools
 
 
 class GraphState(TypedDict, total=False):
     request: StartRunRequest
     plan: list[str]
-    results: Annotated[list[InvestigationResult], operator.add]
+    results: list[InvestigationResult]
     evidence: list[Evidence]
     diagnosis: Diagnosis
 
 
 class InvestigationGraph:
-    def __init__(self, tools: ToolRegistry, reasoner: Reasoner | None = None) -> None:
-        self.tools = tools
+    def __init__(
+        self,
+        tools: ToolRegistry | GovernedTools,
+        reasoner: Reasoner | None = None,
+        *,
+        catalog: SkillCatalog | None = None,
+    ) -> None:
+        self.tools = tools if isinstance(tools, GovernedTools) else build_governed_tools(tools)
         self.reasoner = reasoner or DeterministicReasoner()
-        builder = StateGraph(GraphState)
-        builder.add_node("coordinator", self._coordinate)
-        builder.add_node("metrics_agent", self._metrics)
-        builder.add_node("logs_agent", self._logs)
-        builder.add_node("deploy_agent", self._deploy)
-        builder.add_node("runbook_agent", self._runbook)
-        builder.add_node("evidence_aggregator", self._aggregate)
-        builder.add_node("diagnose", self._diagnose)
-        builder.add_edge(START, "coordinator")
-        for specialist in ("metrics_agent", "logs_agent", "deploy_agent", "runbook_agent"):
-            builder.add_edge("coordinator", specialist)
-        builder.add_edge(
-            ["metrics_agent", "logs_agent", "deploy_agent", "runbook_agent"],
-            "evidence_aggregator",
-        )
-        builder.add_edge("evidence_aggregator", "diagnose")
-        builder.add_edge("diagnose", END)
-        self.graph = builder.compile()
+        self.catalog = catalog or SkillCatalog()
+        self.router = DeterministicSkillRouter()
+        self.planner = DeterministicPlanner()
         self._sinks: dict[str, CallbackSink] = {}
 
     async def run(self, request: StartRunRequest) -> GraphState:
+        state = StageState(request=request)
+        async with asyncio.timeout(request.limits.deadline_seconds):
+            for stage in ("PLAN", "INVESTIGATE", "AGGREGATE", "DIAGNOSE"):
+                state = await self.run_stage(
+                    stage, state,
+                    callback_url=request.callback_url or "",
+                    callback_token=request.callback_token or "",
+                )
+        result: GraphState = {
+            "request": request, "plan": state.plan, "results": state.results,
+            "evidence": state.evidence,
+        }
+        if state.diagnosis is not None:
+            result["diagnosis"] = state.diagnosis
+        return result
+
+    async def run_stage(self, stage: str, state: StageState, *, callback_url: str, callback_token: str) -> StageState:
+        request = state.request.model_copy(update={
+            "callback_url": callback_url or None,
+            "callback_token": callback_token or None,
+            "callback_required": bool(callback_url),
+        })
         key = str(request.run_id)
         self._sinks[key] = CallbackSink(request)
         try:
-            async with asyncio.timeout(request.limits.deadline_seconds):
-                return await self.graph.ainvoke({"request": request, "results": []})
+            if stage == "PLAN":
+                selection = self.router.select(request.incident, self.catalog)
+                manifest = self.catalog.get(selection.skill_id)
+                plan = [call.tool_name for call in self.planner.plan(manifest.allowed_tools, request.incident)]
+                await self._emit(request, StepEvent(
+                    step_key="coordinator.plan", agent_name="coordinator", step_type="PLAN",
+                    status=RunStatus.SUCCEEDED, summary=f"selected skill {selection.skill_id}@{selection.version}",
+                    output={"skill": selection.model_dump(mode="json"), "tools": plan,
+                            "required_evidence": manifest.required_evidence_types},
+                ))
+                return state.model_copy(update={"skill": selection, "plan": plan})
+            if state.skill is None:
+                raise ValueError("PLAN checkpoint with selected skill is required")
+            manifest = self.catalog.get(state.skill.skill_id)
+            if stage == "INVESTIGATE":
+                calls = self.planner.plan(state.plan, request.incident)
+                remaining_calls = max(0, min(request.limits.max_tool_calls, manifest.max_tool_calls) - state.tool_calls_used)
+                deadline = datetime.now(timezone.utc) + timedelta(seconds=min(request.limits.deadline_seconds, manifest.deadline_seconds))
+                invocation = InvocationContext(
+                    run_id=request.run_id, task_id=request.task_id, skill_id=manifest.id, skill_version=manifest.version,
+                    allowed_tools=frozenset(manifest.allowed_tools), deadline_at=deadline,
+                    max_tool_calls=remaining_calls, token_budget=min(request.limits.token_budget, manifest.token_budget),
+                    service_name=request.incident.service_name, environment=request.incident.environment,
+                    trace_id=request.trace_id or str(request.run_id).replace("-", ""),
+                )
+                updates = await asyncio.gather(*(self._specialist(request, call, invocation) for call in calls))
+                return state.model_copy(update={"results": updates, "tool_calls_used": state.tool_calls_used + invocation.calls_used,
+                    "token_usage": state.token_usage + invocation.tokens_used})
+            if stage == "AGGREGATE":
+                evidence, conflicts = aggregate_evidence(state.results)
+                missing = missing_required(manifest, evidence)
+                status = RunStatus.PARTIAL if missing or conflicts else RunStatus.SUCCEEDED
+                await self._emit(request, StepEvent(
+                    step_key="aggregator.evidence", agent_name="evidence_aggregator", step_type="AGGREGATE",
+                    status=status, summary=f"validated {len(evidence)} evidence items; {len(conflicts)} conflicts",
+                    output={"evidence_ids": [item.evidence_id for item in evidence],
+                            "conflicts": [item.model_dump(mode="json") for item in conflicts], "missing_required": missing},
+                ))
+                return state.model_copy(update={"evidence": evidence, "conflicts": conflicts, "missing_required_evidence": missing})
+            if stage == "DIAGNOSE":
+                partial = [item.agent for item in state.results if item.status != RunStatus.SUCCEEDED]
+                diagnosis = await self.reasoner.diagnose(request.incident, state.evidence, partial, request)
+                limitations = list(diagnosis.limitations)
+                if state.missing_required_evidence:
+                    limitations.append("missing required evidence: " + ", ".join(state.missing_required_evidence))
+                if state.conflicts:
+                    limitations.append(f"{len(state.conflicts)} unresolved evidence conflict(s)")
+                if limitations:
+                    diagnosis = diagnosis.model_copy(update={
+                        "confidence": min(diagnosis.confidence, 0.49),
+                        "recommended_action": "request human input; do not propose a write action",
+                        "limitations": limitations,
+                        "proposed_tool": None,
+                    })
+                elif state.skill.skill_id == "release_regression" and diagnosis.confidence >= 0.8:
+                    diagnosis = diagnosis.model_copy(update={"proposed_tool": "rollback_demo_deployment"})
+                status = RunStatus.PARTIAL if partial or limitations else RunStatus.SUCCEEDED
+                await self._emit(request, StepEvent(
+                    step_key="coordinator.diagnosis", agent_name="coordinator", step_type="DIAGNOSIS",
+                    status=status, summary=diagnosis.summary, output=diagnosis.model_dump(mode="json"),
+                ))
+                return state.model_copy(update={"diagnosis": diagnosis})
+            raise ValueError(f"unsupported graph stage: {stage}")
         finally:
             self._sinks.pop(key, None)
 
     async def _emit(self, request: StartRunRequest, event: StepEvent) -> None:
         await self._sinks[str(request.run_id)].emit(event)
 
-    async def _coordinate(self, state: GraphState) -> dict[str, Any]:
-        request = state["request"]
-        plan = ["metrics_agent", "logs_agent", "deploy_agent", "runbook_agent"]
-        await self._emit(request, StepEvent(
-            step_key="coordinator.plan", agent_name="coordinator", step_type="PLAN",
-            status=RunStatus.SUCCEEDED, summary="并行调查指标、日志、发布记录和 Runbook",
-            output={"selected_agents": plan, "deadline_seconds": request.limits.deadline_seconds},
-        ))
-        return {"plan": plan}
-
-    async def _specialist(
-        self,
-        state: GraphState,
-        *,
-        name: str,
-        tool_name: str,
-        call: Any,
-    ) -> dict[str, Any]:
-        request = state["request"]
+    async def _specialist(self, request: StartRunRequest, call: ToolCall, context: InvocationContext) -> InvestigationResult:
         try:
-            evidence = await call()
-            analysis = await self.reasoner.analyze(name, request.incident, evidence)
+            invocation = await self.tools.invoke(call, context)
+            analysis = await self.reasoner.analyze(call.agent_name, request.incident, invocation.evidence, request)
             result = InvestigationResult(
-                agent=name,
-                summary=analysis.summary,
-                confidence=analysis.confidence,
-                evidence=evidence,
-                remaining_questions=analysis.remaining_questions or ([] if evidence else [f"{tool_name} returned no evidence"]),
+                agent=call.agent_name, summary=analysis.summary, confidence=analysis.confidence,
+                evidence=invocation.evidence,
+                remaining_questions=analysis.remaining_questions or ([] if invocation.evidence else [f"{call.tool_name} returned no evidence"]),
             )
-        except Exception as exc:  # branch failure becomes partial evidence, not a whole-run crash
+        except Exception as exc:
             result = InvestigationResult(
-                agent=name, status=RunStatus.PARTIAL, summary=f"{tool_name} 查询失败",
+                agent=call.agent_name, status=RunStatus.PARTIAL, summary=f"{call.tool_name} failed",
                 confidence=0, remaining_questions=[str(exc)],
             )
         await self._emit(request, StepEvent(
-            step_key=f"specialist.{name}", agent_name=name, step_type="READ_TOOL",
-            status=result.status, summary=result.summary,
-            output=result.model_dump(mode="json"),
+            step_key=f"specialist.{call.agent_name}", agent_name=call.agent_name, step_type="READ_TOOL",
+            status=result.status, summary=result.summary, output=result.model_dump(mode="json"),
         ))
-        return {"results": [result]}
-
-    async def _metrics(self, state: GraphState) -> dict[str, Any]:
-        incident = state["request"].incident
-        return await self._specialist(state, name="metrics", tool_name="query_metrics", call=lambda: self.tools.query_metrics(incident))
-
-    async def _logs(self, state: GraphState) -> dict[str, Any]:
-        incident = state["request"].incident
-        return await self._specialist(state, name="logs", tool_name="query_logs", call=lambda: self.tools.query_logs(incident))
-
-    async def _deploy(self, state: GraphState) -> dict[str, Any]:
-        incident = state["request"].incident
-        return await self._specialist(state, name="deploy", tool_name="query_deployments", call=lambda: self.tools.query_deployments(incident))
-
-    async def _runbook(self, state: GraphState) -> dict[str, Any]:
-        incident = state["request"].incident
-        query = f"{incident.service_name} release regression errors rollback region currency"
-        return await self._specialist(state, name="runbook", tool_name="search_runbooks", call=lambda: self.tools.search_runbooks(incident, query))
-
-    async def _aggregate(self, state: GraphState) -> dict[str, Any]:
-        request = state["request"]
-        by_id: dict[str, Evidence] = {}
-        for result in state.get("results", []):
-            for item in result.evidence + result.counter_evidence:
-                by_id[item.evidence_id] = item
-        evidence = list(by_id.values())
-        await self._emit(request, StepEvent(
-            step_key="aggregator.evidence", agent_name="evidence_aggregator", step_type="AGGREGATE",
-            status=RunStatus.SUCCEEDED, summary=f"已校验并绑定 {len(evidence)} 条证据来源",
-            output={"evidence_ids": list(by_id)},
-        ))
-        return {"evidence": evidence}
-
-    async def _diagnose(self, state: GraphState) -> dict[str, Any]:
-        request = state["request"]
-        evidence = state.get("evidence", [])
-        partial = [item.agent for item in state.get("results", []) if item.status != RunStatus.SUCCEEDED]
-        diagnosis = await self.reasoner.diagnose(request.incident, evidence, partial)
-        await self._emit(request, StepEvent(
-            step_key="coordinator.diagnosis", agent_name="coordinator", step_type="DIAGNOSIS",
-            status=RunStatus.PARTIAL if partial else RunStatus.SUCCEEDED,
-            summary=diagnosis.summary, output=diagnosis.model_dump(mode="json"),
-        ))
-        return {"diagnosis": diagnosis}
+        return result

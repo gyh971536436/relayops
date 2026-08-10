@@ -4,18 +4,29 @@ AI 原生故障协同与安全执行平台。
 
 本项目由 `llfcchat` 的分布式即时通信思想演进而来，面向研发团队故障响应场景，将实时协作、可靠消息、Agent 诊断、RAG、工具调用、人工审批、可观测性和评测整合为一个可运行、可压测、可解释的完整系统。
 
-Phase 1～4 已实现：Go 实时协作 Core、PostgreSQL/Redis、Transactional Outbox、Kafka/Redpanda Relay，以及 FastAPI + LangGraph 层级式多 Agent。Coordinator 并行调查后，修复提案通过人工审批和白名单 Executor 幂等回滚，再由 Verification Agent 验证 SLO 恢复。
+Phase 1～6 已实现：Go 实时协作 Core、PostgreSQL/Redis、Transactional Outbox、Kafka/Redpanda Relay、告警 Webhook，以及 FastAPI + LangGraph 层级式多 Agent。Agent Worker 通过持久任务、租约和阶段 Checkpoint 支持崩溃恢复；诊断后的修复提案通过人工审批和白名单 Executor 幂等回滚，再由持久 Verification Task 验证 SLO 恢复。
 
 ## 文档入口
 
 从 [`docs/tutorial/00-阅读指南与项目总览.md`](docs/tutorial/00-阅读指南与项目总览.md) 开始，按照编号顺序阅读和实施。
 
+- [Phase 5～14 完整升级方案](docs/RELAYOPS-UPGRADE-PLAN.md)
 - [Phase 1 技术说明](docs/PHASE1.md)
 - [Phase 1 验收步骤](docs/ACCEPTANCE.md)
 - [Phase 1 API 与事件契约](docs/API-CONTRACT.md)
 - [Phase 2 可靠消息验收](docs/PHASE2.md)
 - [Phase 3 多 Agent 诊断验收](docs/PHASE3.md)
 - [Phase 4 安全执行闭环验收](docs/PHASE4.md)
+- [Phase 5 真实告警入口](docs/PHASE5.md)
+- [Phase 6 Durable Agent Runtime](docs/PHASE6.md)
+- [Phase 7 Tool Governance](docs/PHASE7.md)
+- [Phase 8 Skill Runtime](docs/PHASE8.md)
+- [Phase 9 Read-only MCP](docs/PHASE9.md)
+- [Phase 10 Evaluation Harness](docs/PHASE10.md)
+- [Phase 11 Agent Trace 与可观测性](docs/PHASE11.md)
+- [Phase 12 Feedback 与受控演进](docs/PHASE12.md)
+- [Phase 13 安全异步执行与 RBAC](docs/PHASE13.md)
+- [简历与面试准备资料](docs/interview/README.md)
 - [Phase 1 架构边界](docs/adr/001-phase-1-boundaries.md)
 - [层级式多 Agent 架构决策](docs/adr/002-hierarchical-multi-agent.md)
 

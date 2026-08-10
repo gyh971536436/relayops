@@ -12,9 +12,9 @@ import (
 	"time"
 
 	"github.com/redis/go-redis/v9"
-	"github.com/relayops/relayops/services/core/internal/agentclient"
 	"github.com/relayops/relayops/services/core/internal/auth"
 	"github.com/relayops/relayops/services/core/internal/config"
+	"github.com/relayops/relayops/services/core/internal/executionworker"
 	"github.com/relayops/relayops/services/core/internal/executorclient"
 	"github.com/relayops/relayops/services/core/internal/httpapi"
 	"github.com/relayops/relayops/services/core/internal/realtime"
@@ -64,9 +64,12 @@ func main() {
 		os.Exit(1)
 	}
 	authService := auth.New(store, cfg.JWTSecret, cfg.AccessTokenTTL, cfg.RefreshTokenTTL)
-	agentClient := agentclient.New(cfg.AgentBaseURL, cfg.CoreCallbackURL, cfg.AgentInternalToken)
 	executorClient := executorclient.New(cfg.ExecutorBaseURL, cfg.ExecutorToken)
-	api := httpapi.New(store, authService, realtime.NewHub(), realtime.NewPresence(redisClient, 45*time.Second), agentClient, executorClient, cfg.AgentInternalToken, logger, cfg.CORSOrigins)
+	hub := realtime.NewHub()
+	api := httpapi.New(store, authService, hub, realtime.NewPresence(redisClient, 45*time.Second), cfg.AgentInternalToken, cfg.AlertWebhookToken, demoUser.ID, logger, cfg.CORSOrigins)
+	workerCtx, workerCancel := context.WithCancel(context.Background())
+	defer workerCancel()
+	go executionworker.Run(workerCtx, store, executorClient, hub, logger)
 	server := &http.Server{Addr: cfg.HTTPAddr, Handler: api.Handler(), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 15 * time.Second, IdleTimeout: 60 * time.Second}
 	go func() {
 		logger.Info("relayops core listening", "addr", cfg.HTTPAddr)

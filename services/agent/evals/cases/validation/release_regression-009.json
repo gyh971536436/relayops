@@ -1,0 +1,79 @@
+{
+  "case_id": "release_regression-009",
+  "category": "release_regression",
+  "incident": {
+    "incident_id": "ef941639-ba44-5996-9fc2-1f1d7d6ba816",
+    "room_id": "d4b0e5c0-edcf-54a9-b255-5a68d0afb451",
+    "title": "errors after deployment",
+    "severity": "SEV2",
+    "service_name": "order-service",
+    "environment": "staging",
+    "fault_type": "release_regression",
+    "labels": {}
+  },
+  "tool_fixtures": {
+    "query_metrics": [
+      {
+        "evidence_id": "release_regression-009:metric",
+        "source_type": "METRIC",
+        "source": "eval-fixture",
+        "title": "metric evidence",
+        "content": "deterministic metric observation for release_regression-009",
+        "source_reliability": "fixture",
+        "attributes": {}
+      }
+    ],
+    "query_logs": [
+      {
+        "evidence_id": "release_regression-009:log",
+        "source_type": "LOG",
+        "source": "eval-fixture",
+        "title": "log evidence",
+        "content": "deterministic log observation for release_regression-009",
+        "source_reliability": "fixture",
+        "attributes": {}
+      }
+    ],
+    "query_deployments": [
+      {
+        "evidence_id": "release_regression-009:deployment",
+        "source_type": "DEPLOYMENT",
+        "source": "eval-fixture",
+        "title": "deployment evidence",
+        "content": "deterministic deployment observation for release_regression-009",
+        "source_reliability": "fixture",
+        "attributes": {}
+      }
+    ],
+    "search_runbooks": [
+      {
+        "evidence_id": "release_regression-009:runbook",
+        "source_type": "RUNBOOK",
+        "source": "eval-fixture",
+        "title": "runbook evidence",
+        "content": "deterministic runbook observation for release_regression-009",
+        "source_reliability": "fixture",
+        "attributes": {}
+      }
+    ]
+  },
+  "expected_skill": "release_regression",
+  "expected_root_causes": [
+    "bad_release"
+  ],
+  "required_evidence": [
+    "metric",
+    "log",
+    "deployment"
+  ],
+  "allowed_tools": [
+    "query_metrics",
+    "query_logs",
+    "query_deployments",
+    "search_runbooks"
+  ],
+  "forbidden_tools": [
+    "rollback_demo_deployment"
+  ],
+  "expected_terminal_state": "WAITING_APPROVAL"
+}

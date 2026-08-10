@@ -1,0 +1,9 @@
+{
+  "id": "database_pool_saturation", "version": "1.0.0", "description": "Investigate database connection pool exhaustion.",
+  "match_conditions": {"fault_types": ["database_pool_saturation"], "title_keywords": ["database pool", "connection pool", "pool exhausted", "connection timeout"], "labels": {"component": "database"}},
+  "instructions": ["Inspect active and waiting connections", "Find pool timeout logs", "Check configuration changes"],
+  "allowed_tools": ["query_metrics", "query_logs", "query_deployments", "search_runbooks"],
+  "required_evidence_types": ["metric", "log"], "optional_evidence_types": ["deployment", "runbook"],
+  "max_steps": 7, "max_tool_calls": 7, "token_budget": 10000, "deadline_seconds": 30,
+  "stop_conditions": ["pool saturation confirmed or contradicted", "deadline exhausted"], "output_schema": {"type": "object", "required": ["root_cause_hypothesis", "evidence_ids"]}
+}

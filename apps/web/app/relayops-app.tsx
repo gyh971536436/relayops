@@ -27,6 +27,7 @@ type AgentStep = {
   step_type: string; status: string; summary: string; output: Record<string, unknown>;
   occurred_at: string;
 };
+type TraceEvent = { id: string; event_key: string; event_type: string; stage?: string; agent_name?: string; skill_id?: string; skill_version?: string; status: string; occurred_at: string; attributes: Record<string, unknown> };
 type Remediation = {
   tool_call: { tool_call_id: string; tool_name: string; arguments: Record<string, unknown>; risk_level: string; status: string; result?: Record<string, unknown> };
   approval: { approval_id: string; status: string; expires_at: string; version: number; reason?: string };
@@ -47,6 +48,7 @@ export function RelayOpsApp() {
   const [showCreate, setShowCreate] = useState(false);
   const [agentRun, setAgentRun] = useState<AgentRun | null>(null);
   const [agentSteps, setAgentSteps] = useState<AgentStep[]>([]);
+  const [traceEvents, setTraceEvents] = useState<TraceEvent[]>([]);
   const [agentBusy, setAgentBusy] = useState(false);
   const [remediation, setRemediation] = useState<Remediation | null>(null);
   const [approvalBusy, setApprovalBusy] = useState(false);
@@ -128,11 +130,13 @@ export function RelayOpsApp() {
       setAgentRun(run);
       const steps = await api<AgentStep[]>(`/api/v1/agent-runs/${run.run_id}/steps`);
       setAgentSteps(steps);
+      setTraceEvents(await api<TraceEvent[]>(`/api/v1/agent-runs/${run.run_id}/trace`));
       try { setRemediation(await api<Remediation>(`/api/v1/incidents/${selected.id}/remediation`)); }
       catch { setRemediation(null); }
     } catch {
       setAgentRun(null);
       setAgentSteps([]);
+      setTraceEvents([]);
     }
   }, [api, selected, tokens]);
 
@@ -278,6 +282,7 @@ export function RelayOpsApp() {
             <aside className="context-panel">
               <section className="context-card summary-card"><p className="eyebrow">CURRENT STATE</p><div className="state-row"><strong>{statusLabel[selected.status]}</strong><span>v{selected.version}</span></div><p>Room sequence <b>{Math.max(selected.last_seq, visibleEvents.at(-1)?.room_seq ?? 0)}</b></p></section>
               <AgentPanel run={agentRun} steps={agentSteps} />
+              <TracePanel events={traceEvents} />
               <RemediationPanel remediation={remediation} busy={approvalBusy} onDecision={decideApproval} />
               <section className="context-card"><h3>Response checklist</h3><ul className="checklist"><li className="done">Incident room created</li><li className={selected.status !== "TRIGGERED" ? "done" : ""}>Investigation acknowledged</li><li className={agentSteps.length > 0 ? "done" : ""}>Evidence collected</li><li className={remediation?.approval.status === "APPROVED" ? "done" : ""}>Mitigation approved</li><li className={agentSteps.some(step => step.step_type === "VERIFICATION" && step.status === "SUCCEEDED") ? "done" : ""}>Recovery verified</li></ul></section>
               <section className="context-card architecture-note"><p className="eyebrow">DELIVERY MODEL</p><strong>PostgreSQL is the source of truth.</strong><p>WebSocket gives low latency; cursor sync repairs disconnects and slow consumers.</p></section>
@@ -312,10 +317,15 @@ function AgentPanel({ run, steps }: { run: AgentRun | null; steps: AgentStep[] }
   return <section className="context-card agent-card"><div className="card-heading"><h3>AI investigator</h3><span className={`agent-status ${(run?.status ?? "idle").toLowerCase()}`}>{run?.status ?? "IDLE"}</span></div>{!run ? <div className="agent-placeholder"><span className="pulse-ring" /><div><strong>Ready for investigation</strong><small>Coordinator + 4 specialist agents</small></div></div> : <><p className="agent-run-meta">{run.model} · {run.current_step}</p><div className="agent-steps">{steps.map((step) => <div className="agent-step" key={step.id}><span className={`step-dot ${step.status.toLowerCase()}`} /><div><strong>{agentLabel(step.agent_name)}</strong><p>{step.summary}</p></div></div>)}{["PENDING", "RUNNING"].includes(run.status) && <div className="agent-step"><span className="step-dot running"/><div><strong>Working</strong><p>Waiting for specialist evidence…</p></div></div>}</div>{diagnosis && <div className="diagnosis-box"><p className="eyebrow">DIAGNOSIS</p><strong>{String(diagnosis.root_cause_hypothesis ?? diagnosis.summary ?? "Investigation completed")}</strong><p>{String(diagnosis.recommended_action ?? "")}</p><div className="confidence-row"><span>Confidence</span><b>{Math.round(Number(diagnosis.confidence ?? 0) * 100)}%</b></div>{evidenceIDs.length > 0 && <div className="evidence-tags">{evidenceIDs.slice(0, 5).map((id) => <span key={id}>{id}</span>)}</div>}</div>}{run.error_message && <p className="form-error">{run.error_message}</p>}</>}</section>;
 }
 
+function TracePanel({ events }: { events: TraceEvent[] }) {
+  if (!events.length) return null;
+  return <section className="context-card"><div className="card-heading"><h3>Agent trace</h3><span>{events.length} events</span></div><div className="agent-steps">{events.slice(-8).map((event) => <div className="agent-step" key={event.id}><span className={`step-dot ${event.status.toLowerCase()}`} /><div><strong>{event.stage ?? event.event_type}</strong><p>{event.skill_id ? `${event.skill_id}@${event.skill_version}` : event.agent_name ?? event.event_key}</p></div></div>)}</div></section>;
+}
+
 function RemediationPanel({ remediation, busy, onDecision }: { remediation: Remediation | null; busy: boolean; onDecision: (decision: "APPROVED" | "REJECTED") => Promise<void> }) {
   if (!remediation) return null;
   const args = remediation.tool_call.arguments;
-  return <section className="context-card remediation-card"><div className="card-heading"><h3>Remediation approval</h3><span className="risk-badge">{remediation.tool_call.risk_level}</span></div><p className="tool-name">{remediation.tool_call.tool_name}</p><div className="argument-grid"><span>Service</span><b>{String(args.service)}</b><span>Version</span><b>{String(args.expected_current_version)} → {String(args.target_version)}</b><span>Tool status</span><b>{remediation.tool_call.status}</b></div>{remediation.approval.status === "PENDING" ? <><p className="approval-warning">This action changes deployment state. Review the evidence before execution.</p><div className="approval-actions"><button disabled={busy} onClick={() => void onDecision("REJECTED")}>Reject</button><button className="primary-button" disabled={busy} onClick={() => void onDecision("APPROVED")}>{busy ? "Executing…" : "Approve rollback"}</button></div></> : <p className={`decision-result ${remediation.approval.status.toLowerCase()}`}>Decision: {remediation.approval.status}</p>}</section>;
+  return <section className="context-card remediation-card"><div className="card-heading"><h3>Remediation approval</h3><span className="risk-badge">{remediation.tool_call.risk_level}</span></div><p className="tool-name">{remediation.tool_call.tool_name}</p><div className="argument-grid"><span>Service</span><b>{String(args.service)}</b><span>Version</span><b>{String(args.expected_current_version)} → {String(args.target_version)}</b><span>Tool status</span><b>{remediation.tool_call.status}</b></div>{remediation.approval.status === "PENDING" ? <><p className="approval-warning">This action changes deployment state. Review the evidence before execution.</p><div className="approval-actions"><button disabled={busy} onClick={() => void onDecision("REJECTED")}>Reject</button><button className="primary-button" disabled={busy} onClick={() => void onDecision("APPROVED")}>{busy ? "Queuing…" : "Approve rollback"}</button></div></> : <p className={`decision-result ${remediation.approval.status.toLowerCase()}`}>Decision: {remediation.approval.status}</p>}</section>;
 }
 
 function MessageComposer({ onSend, disabled }: { onSend: (content: string) => Promise<void>; disabled: boolean }) { const [content, setContent] = useState(""); const [busy, setBusy] = useState(false); const submit = async (event: FormEvent) => { event.preventDefault(); const value = content.trim(); if (!value) return; setBusy(true); try { await onSend(value); setContent(""); } finally { setBusy(false); } }; return <form className="composer" onSubmit={submit}><div className="composer-avatar">LC</div><input value={content} onChange={(e) => setContent(e.target.value)} placeholder="Share evidence or coordinate the response…" maxLength={4000} /><button disabled={disabled || busy || !content.trim()} aria-label="Send message">↑</button></form>; }
