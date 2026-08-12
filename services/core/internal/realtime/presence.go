@@ -1,3 +1,4 @@
+// presence.go 使用 Redis 保存短时、可重建的在线连接状态。
 package realtime
 
 import (

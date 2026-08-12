@@ -1,3 +1,5 @@
+"""持久化 Agent Task Worker：领取、续租、执行并上报结果。"""
+
 from __future__ import annotations
 
 import asyncio
@@ -16,6 +18,7 @@ logger = logging.getLogger(__name__)
 
 
 class AgentWorker:
+    """从 Core 轮询已租约任务，并在执行期间持续续租。"""
     def __init__(
         self,
         core: CoreClient,
@@ -33,6 +36,7 @@ class AgentWorker:
         self._stopping = asyncio.Event()
 
     async def run_once(self) -> bool:
+        """最多处理一个任务，并返回是否成功领取任务。"""
         lease = await self.core.claim(self.worker_id, self.lease_seconds)
         if lease is None:
             return False
@@ -58,12 +62,14 @@ class AgentWorker:
         return True
 
     async def _heartbeat_loop(self, task_id: str) -> None:
+        """持续续租当前任务，直到执行完成或协程被取消。"""
         interval = max(2.0, self.lease_seconds / 3)
         while not self._stopping.is_set():
             await asyncio.sleep(interval)
             await self.core.heartbeat(task_id, self.worker_id, self.lease_seconds)
 
     async def run_forever(self) -> None:
+        """持续轮询 Core；没有任务时按轮询间隔等待。"""
         while not self._stopping.is_set():
             try:
                 worked = await self.run_once()
@@ -77,6 +83,7 @@ class AgentWorker:
                     pass
 
     async def stop(self) -> None:
+        """通知轮询和心跳循环在下一个安全点停止。"""
         self._stopping.set()
 
     async def close(self) -> None:

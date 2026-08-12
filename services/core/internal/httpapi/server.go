@@ -1,3 +1,4 @@
+// server.go 注册 HTTP/WebSocket 路由，把认证请求转换为事务型领域操作；持久化统一交给 storage。
 package httpapi
 
 import (

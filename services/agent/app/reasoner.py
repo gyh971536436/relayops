@@ -1,3 +1,5 @@
+"""Reasoner 适配器：确定性 Fixture 和可选模型调用。"""
+
 from __future__ import annotations
 
 import json
@@ -17,7 +19,7 @@ class Reasoner(Protocol):
 
 
 class DeterministicReasoner:
-    """Reproducible offline mode; it never invents evidence outside tool output."""
+    """可复现的离线模式；不会生成工具输出之外的虚构证据。"""
 
     async def analyze(self, agent: str, incident: IncidentContext, evidence: list[Evidence], request: StartRunRequest | None = None) -> SpecialistAnalysis:
         summaries = {
@@ -58,7 +60,7 @@ class DeterministicReasoner:
 
 
 class OpenAIReasoner:
-    """Optional real-model mode using Responses API structured Pydantic output."""
+    """可选真实模型模式，使用 Responses API 输出结构化 Pydantic 结果。"""
 
     def __init__(self, model: str, client: AsyncOpenAI | None = None, audit_sink: Callable[[dict[str, Any]], Awaitable[None]] | None = None) -> None:
         if not model:

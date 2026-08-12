@@ -1,3 +1,4 @@
+// agent_tasks.go 定义持久化 Agent Task 的请求、Lease 和回调模型。
 package domain
 
 import (

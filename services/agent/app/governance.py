@@ -1,3 +1,5 @@
+"""工具治理：Allow-list、Deadline、预算和调用上下文。"""
+
 from __future__ import annotations
 
 import asyncio

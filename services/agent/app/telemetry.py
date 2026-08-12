@@ -1,3 +1,5 @@
+"""本地 Prometheus Endpoint 使用的低基数 Agent 指标。"""
+
 from __future__ import annotations
 
 from collections import Counter

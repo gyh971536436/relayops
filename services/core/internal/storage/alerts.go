@@ -1,3 +1,4 @@
+// alerts.go 幂等接收告警，并将告警映射到 Incident。
 package storage
 
 import (
@@ -54,8 +55,8 @@ func createAlertIncidentTx(ctx context.Context, tx pgx.Tx, commanderID string, i
 	return incident, []domain.RoomEvent{event}, nil
 }
 
-// IngestAlert persists the alert and its room timeline atomically. Repeated FIRING
-// deliveries update last_seen_at but do not create duplicate incidents or events.
+// IngestAlert 原子持久化告警和房间时间线。重复 FIRING 投递只更新 last_seen_at，
+// 不会创建重复 Incident 或事件。
 func (s *Store) IngestAlert(ctx context.Context, commanderID string, raw domain.AlertInput) (domain.AlertIngestResult, error) {
 	input := domain.NormalizeAlertInput(raw)
 	if commanderID == "" || domain.ValidateAlertInput(input) != nil {

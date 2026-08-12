@@ -1,3 +1,4 @@
+// wsload 是轻量 WebSocket 连接/负载生成器，用于本地重连、扇出和慢消费者实验。
 package main
 
 import (

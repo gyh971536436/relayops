@@ -1,3 +1,4 @@
+// kafka.go 将 Outbox 消息适配到 Kafka/Redpanda Producer 客户端。
 package messaging
 
 import (
@@ -8,8 +9,8 @@ import (
 	"github.com/segmentio/kafka-go"
 )
 
-// KafkaPublisher is the production adapter. The relay and the domain layer
-// only depend on Publisher, so local tests can use a fake without Redpanda.
+// KafkaPublisher 是生产适配器。Relay 和领域层只依赖 Publisher 接口，
+// 因此本地测试可以使用 Fake，不必启动 Redpanda。
 type KafkaPublisher struct{ writer *kafka.Writer }
 
 func NewKafkaPublisher(brokers []string) *KafkaPublisher {

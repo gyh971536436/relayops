@@ -1,3 +1,4 @@
+// tool_invocations.go 持久化 Allow-list 工具调用审计记录。
 package storage
 
 import (

@@ -1,3 +1,5 @@
+"""离线评测器：执行 Case 时避免泄露 Holdout 答案。"""
+
 from __future__ import annotations
 
 import argparse

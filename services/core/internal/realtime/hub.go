@@ -1,3 +1,4 @@
+// hub.go 实现房间事件的进程内扇出层：网络写入不放在 Hub 锁内，并限制每个订阅者的积压。
 package realtime
 
 import (
@@ -9,6 +10,7 @@ import (
 	"github.com/relayops/relayops/services/core/internal/domain"
 )
 
+// SendQueueSize 是每条连接的背压上限；队列满说明客户端过慢，会断开它以保护其他连接。
 const SendQueueSize = 128
 
 type Subscription struct {
@@ -19,6 +21,7 @@ type Subscription struct {
 	once   sync.Once
 }
 
+// Close 通知 WebSocket 写协程退出；sync.Once 保证多个清理路径并发执行时不会重复 close。
 func (s *Subscription) Close() { s.once.Do(func() { close(s.Done) }) }
 
 type Hub struct {
@@ -31,14 +34,17 @@ type Broadcaster interface {
 	Publish(context.Context, domain.RoomEvent) error
 }
 
+// NewHub 创建空的房间到订阅者注册表。
 func NewHub() *Hub { return &Hub{rooms: make(map[string]map[string]*Subscription)} }
 
+// SetBroadcaster 设置本地扇出之后使用的跨实例发布器。
 func (h *Hub) SetBroadcaster(value Broadcaster) {
 	h.mu.Lock()
 	h.broadcaster = value
 	h.mu.Unlock()
 }
 
+// Subscribe 为房间注册一个有界队列，并返回连接生命周期句柄。
 func (h *Hub) Subscribe(roomID string) *Subscription {
 	s := &Subscription{ID: uuid.NewString(), RoomID: roomID, Events: make(chan domain.RoomEvent, SendQueueSize), Done: make(chan struct{})}
 	h.mu.Lock()
@@ -50,6 +56,7 @@ func (h *Hub) Subscribe(roomID string) *Subscription {
 	return s
 }
 
+// Unsubscribe 移除订阅者并关闭 Done 信号。
 func (h *Hub) Unsubscribe(s *Subscription) {
 	h.mu.Lock()
 	if room := h.rooms[s.RoomID]; room != nil {
@@ -62,6 +69,7 @@ func (h *Hub) Unsubscribe(s *Subscription) {
 	s.Close()
 }
 
+// Publish 先本地投递，再尽力广播给其他实例。
 func (h *Hub) Publish(event domain.RoomEvent) {
 	h.publishLocal(event)
 	h.mu.RLock()
@@ -74,8 +82,7 @@ func (h *Hub) Publish(event domain.RoomEvent) {
 	}
 }
 
-// PublishRemote delivers an event received from another gateway without
-// publishing it back to Redis and creating an event loop.
+// PublishRemote 投递其他实例收到的事件，但不再次广播，避免形成回环。
 func (h *Hub) PublishRemote(event domain.RoomEvent) { h.publishLocal(event) }
 
 func (h *Hub) publishLocal(event domain.RoomEvent) {

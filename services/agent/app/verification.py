@@ -1,3 +1,5 @@
+"""只读恢复验证器，用于执行后的业务 SLO 检查。"""
+
 from __future__ import annotations
 
 import httpx
@@ -7,7 +9,7 @@ from .tools import ObservabilitySource
 
 
 class RecoveryVerifier:
-    """A narrow read-only agent: observe post-action SLOs, never mutate systems."""
+    """受限的只读 Agent：观察动作后的 SLO，绝不修改系统。"""
 
     def __init__(self, source: ObservabilitySource) -> None:
         self.source = source

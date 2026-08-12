@@ -1,5 +1,7 @@
 "use client";
 
+/** Incident 房间主界面：API 查询、WebSocket 投影、Agent Run、审批和异步执行时间线。 */
+
 import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 const API_BASE = process.env.NEXT_PUBLIC_API_BASE ?? "http://localhost:8080";
@@ -58,7 +60,7 @@ export function RelayOpsApp() {
 
   useEffect(() => {
     const raw = localStorage.getItem("relayops.tokens");
-    // Browser storage is the external source synchronized by this one-time effect.
+    // 浏览器存储是这个一次性 Effect 需要同步的外部来源。
     // eslint-disable-next-line react-hooks/set-state-in-effect
     if (raw) { try { setTokens(JSON.parse(raw)); } catch { localStorage.removeItem("relayops.tokens"); } }
   }, []);
@@ -106,7 +108,7 @@ export function RelayOpsApp() {
   }, [api, tokens]);
 
   useEffect(() => {
-    // The async request updates state after I/O completes, not during this effect pass.
+    // 异步请求在 I/O 完成后更新状态，不在本次 Effect 执行过程中更新。
     // eslint-disable-next-line react-hooks/set-state-in-effect
     void loadIncidents();
   }, [loadIncidents]);
@@ -141,7 +143,7 @@ export function RelayOpsApp() {
   }, [api, selected, tokens]);
 
   useEffect(() => {
-    // Polling is bounded to active runs; WebSocket remains the source of timeline events.
+    // 轮询只针对活跃 Run；时间线事件仍以 WebSocket 推送为主要来源。
     // eslint-disable-next-line react-hooks/set-state-in-effect
     void loadAgent();
     if (!agentActive) return;
@@ -172,7 +174,7 @@ export function RelayOpsApp() {
         socketRef.current = socket;
         socket.onopen = () => { attempt = 0; setSocketState("live"); };
         socket.onmessage = (message) => {
-          try { mergeEvents([JSON.parse(message.data) as RoomEvent]); } catch { /* malformed server event is ignored */ }
+          try { mergeEvents([JSON.parse(message.data) as RoomEvent]); } catch { /* 忽略格式错误的服务端事件 */ }
         };
         socket.onclose = () => {
           if (cancelled) return;

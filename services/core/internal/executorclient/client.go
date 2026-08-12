@@ -1,3 +1,4 @@
+// client.go 是带超时、认证和连接池配置的 Executor HTTP 客户端。
 package executorclient
 
 import (

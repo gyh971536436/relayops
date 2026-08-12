@@ -1,3 +1,5 @@
+"""描述评测 Case 和预期结果的 Pydantic Schema。"""
+
 from __future__ import annotations
 
 from typing import Any

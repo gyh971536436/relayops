@@ -1,3 +1,5 @@
+"""确定性 Agent Case 和证据质量的评测指标。"""
+
 from __future__ import annotations
 
 from collections import defaultdict

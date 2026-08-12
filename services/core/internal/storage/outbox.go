@@ -1,3 +1,4 @@
+// outbox.go 实现基于 Lease 的 Outbox 领取、发布和重试状态。
 package storage
 
 import (
@@ -9,9 +10,8 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-// OutboxMessage is the transport-neutral envelope handed to a publisher.
-// Keeping it independent of Kafka makes the business transaction testable
-// without requiring a broker on a developer laptop.
+// OutboxMessage 是交给发布器的传输无关消息封装。
+// 将它与 Kafka 解耦后，无需在开发机启动 Broker 也能测试业务事务。
 type OutboxMessage struct {
 	ID            string          `json:"id"`
 	AggregateType string          `json:"aggregate_type"`
@@ -24,8 +24,8 @@ type OutboxMessage struct {
 	Attempts      int             `json:"attempts"`
 }
 
-// ClaimOutbox atomically leases messages. SKIP LOCKED allows multiple relay
-// workers to run concurrently without publishing the same pending row.
+// ClaimOutbox 原子领取消息并写入 Lease。SKIP LOCKED 允许多个 Relay Worker 并行，
+// 避免同时发布同一条待处理记录。
 func (s *Store) ClaimOutbox(ctx context.Context, worker string, limit int, lease time.Duration) ([]OutboxMessage, error) {
 	if limit < 1 || limit > 500 {
 		limit = 100
@@ -84,9 +84,8 @@ func (s *Store) MarkOutboxRetry(ctx context.Context, worker, id string, cause er
 	if cause == nil {
 		cause = fmt.Errorf("unknown publish error")
 	}
-	// The retry decision is atomic if two relay instances race after a lease
-	// expires. Backoff is capped at 60 seconds so a broker outage cannot create a
-	// hot retry loop while recovery still remains prompt for incident events.
+	// 两个 Relay 实例在 Lease 过期后竞争时，重试决策仍是原子的。
+	// Backoff 上限为 60 秒，避免 Broker 故障造成高频重试，同时保证 Incident 事件能及时恢复。
 	_, err := s.pool.Exec(ctx, `UPDATE outbox_messages SET
 		status=CASE WHEN attempts >= $3 THEN 'DEAD' ELSE $4 END,
 		available_at=now() + make_interval(secs => LEAST(60, power(2,GREATEST(attempts-1,0))::int)),
@@ -95,8 +94,7 @@ func (s *Store) MarkOutboxRetry(ctx context.Context, worker, id string, cause er
 	return err
 }
 
-// TryBeginInbox makes a consumer idempotent. It returns false for a duplicate
-// event, so the caller can acknowledge it without repeating side effects.
+// TryBeginInbox 让消费者具备幂等性；遇到重复事件时返回 false，调用方可以确认消息而不重复副作用。
 func (s *Store) TryBeginInbox(ctx context.Context, consumer, eventID string) (bool, error) {
 	var inserted bool
 	err := s.pool.QueryRow(ctx, `INSERT INTO inbox_messages(consumer_name,event_id) VALUES($1,$2)

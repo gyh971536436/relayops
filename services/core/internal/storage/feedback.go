@@ -1,3 +1,4 @@
+// feedback.go 保存关联 Agent Run 和 Trace 的审核反馈。
 package storage
 
 import (

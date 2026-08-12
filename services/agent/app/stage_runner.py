@@ -1,3 +1,5 @@
+"""持久化阶段执行器，根据 Core Checkpoint 恢复 Agent 工作。"""
+
 from __future__ import annotations
 
 import asyncio

@@ -1,3 +1,4 @@
+// worker.go 负责持久化执行任务的领取、执行、完成、重试和对账。
 package executionworker
 
 import (
@@ -20,10 +21,12 @@ type Options struct {
 	HeartbeatInterval time.Duration
 }
 
+// Run 使用适合本地演示的默认参数启动执行循环。
 func Run(ctx context.Context, store *storage.Store, client *executorclient.Client, publisher Publisher, logger *slog.Logger) {
 	RunWithOptions(ctx, store, client, publisher, logger, Options{WorkerID: "core-execution-worker", PollInterval: time.Second, Lease: 30 * time.Second, BatchSize: 20, HeartbeatInterval: 10 * time.Second})
 }
 
+// RunWithOptions 启动一个 Worker。心跳与任务轮询独立，避免慢外部调用造成假死判断。
 func RunWithOptions(ctx context.Context, store *storage.Store, client *executorclient.Client, publisher Publisher, logger *slog.Logger, options Options) {
 	if options.WorkerID == "" {
 		options.WorkerID = "execution-worker"

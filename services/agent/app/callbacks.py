@@ -1,3 +1,5 @@
+"""HTTP 回调 Sink，将 Agent Step 和 Trace Event 上报给 Core。"""
+
 from __future__ import annotations
 
 import httpx
@@ -18,8 +20,8 @@ class CallbackSink:
         headers = {"X-RelayOps-Internal-Token": self.token or ""}
         if self.request.trace_id:
             headers["traceparent"] = f"00-{self.request.trace_id}-0000000000000001-01"
-        # Legacy direct runs use best-effort delivery. Durable worker tasks set
-        # callback_required so a missed callback prevents checkpoint advancement.
+        # 旧版直接 Run 使用尽力投递；持久化 Worker 任务会设置 callback_required，
+        # 回调丢失时禁止推进 Checkpoint。
         try:
             async with httpx.AsyncClient(timeout=3.0) as client:
                 response = await client.post(self.url, headers=headers, json=event.model_dump(mode="json"))

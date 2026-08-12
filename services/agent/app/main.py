@@ -1,3 +1,5 @@
+"""Agent Runtime 的 FastAPI 入口，以及可选的持久化 Worker 启动逻辑。"""
+
 from __future__ import annotations
 
 import os

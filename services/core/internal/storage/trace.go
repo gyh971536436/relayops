@@ -1,3 +1,4 @@
+// trace.go 追加 Trace Event 以及模型/工具耗时记录，支持审计。
 package storage
 
 import (

@@ -1,3 +1,5 @@
+"""只读可观测性工具和轻量混合 Runbook 检索器。"""
+
 from __future__ import annotations
 
 import hashlib
@@ -48,7 +50,7 @@ class HTTPObservabilitySource:
 
 
 class FixtureObservabilitySource:
-    """Deterministic evidence for tests and offline interview demos."""
+    """为测试和离线面试演示提供确定性证据。"""
 
     async def metrics(self, incident: IncidentContext) -> list[Evidence]:
         return [Evidence(
@@ -107,7 +109,7 @@ def _cosine(left: list[float], right: list[float]) -> float:
 
 
 class RunbookSearch:
-    """Offline hybrid retrieval: lexical overlap + deterministic hashed vectors."""
+    """离线混合检索：词法重叠加确定性哈希向量。"""
 
     def __init__(self, documents: list[Runbook] | None = None) -> None:
         self.documents = documents or RUNBOOKS

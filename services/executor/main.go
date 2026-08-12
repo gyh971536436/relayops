@@ -1,3 +1,4 @@
+// executor 是确定性的 Token 保护副作用边界，只接受注册工具，并持久化幂等结果供重放/对账。
 package main
 
 import (
@@ -45,11 +46,13 @@ type storedResult struct {
 	Result        executeResult `json:"result"`
 }
 
+// newServer 创建带有界 HTTP 传输和内存结果缓存的 Executor；newPersistentServer 再增加演示持久化文件。
 func newServer(token, demoURL, demoToken string) *server {
 	transport := &http.Transport{Proxy: http.ProxyFromEnvironment, DialContext: (&net.Dialer{Timeout: 3 * time.Second, KeepAlive: 30 * time.Second}).DialContext, MaxIdleConns: 100, MaxIdleConnsPerHost: 20, IdleConnTimeout: 90 * time.Second, TLSHandshakeTimeout: 3 * time.Second, ForceAttemptHTTP2: true}
 	return &server{token: token, demoURL: strings.TrimRight(demoURL, "/"), demoToken: demoToken, http: &http.Client{Timeout: 5 * time.Second, Transport: transport}, results: make(map[string]storedResult)}
 }
 
+// newPersistentServer 在接收请求前恢复幂等账本。
 func newPersistentServer(token, demoURL, demoToken, stateFile string) (*server, error) {
 	s := newServer(token, demoURL, demoToken)
 	s.stateFile = stateFile
@@ -92,8 +95,8 @@ func (s *server) execute(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	requestHash := hashRequest(input)
-	// Serialize by idempotency key. A production version would use Redis/DB because
-	// process memory only protects one replica; demo-order provides the durable side-effect guard.
+	// 按幂等键串行化请求。生产版本应使用 Redis/数据库，因为进程内存只能保护单个副本；
+	// demo-order 负责提供演示环境中的最终副作用保护。
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if existing, ok := s.results[input.IdempotencyKey]; ok {

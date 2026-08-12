@@ -1,3 +1,4 @@
+// redis_broadcaster.go 通过 Redis Pub/Sub 在多个 Core 实例间转发 Hub 事件。
 package realtime
 
 import (
@@ -14,8 +15,8 @@ type redisEnvelope struct {
 	Event  domain.RoomEvent `json:"event"`
 }
 
-// RedisBroadcaster provides the low-latency cross-instance path. PostgreSQL
-// remains the source of truth and room_seq replay repairs Pub/Sub message loss.
+// RedisBroadcaster 提供低延迟跨实例路径。PostgreSQL 仍是事实来源，
+// room_seq 补放可以修复 Pub/Sub 消息丢失。
 type RedisBroadcaster struct {
 	client          *redis.Client
 	hub             *Hub

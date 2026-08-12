@@ -12,7 +12,7 @@
 - 当前评测 baseline 用于系统回归，不是线上模型效果。
 - 当前是 Docker 演示环境，不能宣称已经过生产环境验证。
 - Kafka Consumer/Inbox 闭环尚未实现。
-- 多 Core WebSocket 跨实例广播尚未实现。
+- 已实现 Core 间 Redis Pub/Sub 广播基础，但尚未拆成独立 Realtime Gateway，仍需通过 `room_seq` 补拉保证可靠恢复。
 
 ## 目录
 
@@ -23,7 +23,7 @@
 - [第五章 WebSocket、Redis 与网络（27-32）](#第五章-websocketredis-与网络27-32)
 - [第六章 Agent 编排与可靠性（33-40）](#第六章-agent-编排与可靠性33-40)
 - [第七章 Agent 安全、MCP 与评测（41-48）](#第七章-agent-安全mcp-与评测41-48)
-- [第八章 鉴权、可观测性、测试与生产化（49-56）](#第八章-鉴权可观测性测试与生产化49-56)
+- [第八章 鉴权、可观测性、测试与生产化（49-60）](#第八章-鉴权可观测性测试与生产化49-60)
 
 ## 第一章 项目开场与整体架构（1-4）
 
@@ -599,7 +599,7 @@ Redis 数据丢失会让在线状态暂时不准，Presence 会随着连接续�
 
 **项目落点：**
 
-当前代码仍是单 Core：Hub 在进程内，Presence 中的 `GatewayID` 也固定为 `core-1`，尚未实现跨实例广播。Outbox 和 Kafka 已提供演进基础，但不能把现状描述成已支持多 Core WebSocket。
+当前 Hub 仍在各 Core 进程内，但已通过 Redis Pub/Sub 将事件广播到其他 Core，且用 origin 字段防止回环；Presence 仍是可重建状态，可靠恢复依赖 PostgreSQL 的 `room_seq` 补拉。当前还没有独立 Realtime Gateway，也没有把 Kafka Consumer 作为实时广播事实来源。
 
 **高频追问：**
 
@@ -891,7 +891,7 @@ Verification 应由窄权限、只读组件重新查询执行后的指标，并�
 
 **避免踩坑：** 不要把 HTTP 200 或 Executor 的 `SUCCEEDED` 直接等同于业务恢复，也不要夸大当前单次采样为完整生产级 SLO 验证。
 
-## 第八章 鉴权、可观测性、测试与生产化（49-56）
+## 第八章 鉴权、可观测性、测试与生产化（49-60）
 
 ### 49. JWT Access Token 和 Refresh Token 应该如何设计？
 
@@ -1147,3 +1147,47 @@ BASE 是对强事务思路的补充：基本可用、软状态、最终一致。
 - 不要只报告平均延迟和最高 QPS。
 - 不要在没有保存环境、命令和原始报告时写简历容量数字。
 - 不要用单机短测结果直接推导生产多实例容量。
+
+### 57. liveness、readiness 和 startup check 有什么区别？
+
+**标准回答：**
+
+`liveness` 判断进程是否仍能工作，失败通常触发重启；`readiness` 判断实例是否具备接收流量的条件，失败时应先从负载均衡摘除，不一定重启；`startup` 用于保护启动阶段较慢的迁移、缓存预热或模型加载，完成前不接受普通探针判断。
+
+**项目落点：**
+
+Core 的 `/health/live` 不访问依赖，`/health/ready` 在 2 秒上下文内 Ping PostgreSQL 和 Redis。Compose 的 Core 探针调用 readiness，避免数据库或 Redis 不可用时仍把实例当成可用节点。
+
+**避免踩坑：**
+
+- 不要让 liveness 依赖数据库，否则数据库故障会造成所有实例重启风暴。
+- 不要把返回 HTTP 200 的端口简单等同于业务健康。
+
+### 58. 为什么还需要 Worker Heartbeat，进程端口存活不够吗？
+
+**标准回答：**
+
+端口探针只能证明进程能响应，不能证明轮询循环、消息发布循环或任务推进逻辑仍在运行。Worker 心跳是业务级健康信号，必须由真正完成工作循环的进程周期性写入，并由其他进程判断新鲜度。
+
+**项目落点：**
+
+Execution Worker 和 Outbox Relay 将 `service_name、instance_id、status、last_seen、metadata` 写入 PostgreSQL `service_heartbeats`。探针只接受最近 `HEARTBEAT_STALE_AFTER` 内的 `RUNNING` 实例；Worker 停止时先写 `STOPPING`。心跳使用 PostgreSQL 是因为任务租约和状态事实也在 PostgreSQL，避免再引入一个协调状态源。
+
+### 59. 心跳检测和任务 Lease 是一回事吗？
+
+不是。Lease 解决“谁在处理某个具体任务”，通过 `lease_owner/lease_until` 防止并发认领和崩溃后接管；服务心跳解决“某个 Worker 实例整体是否还在推进工作”。一个 Worker 可以有健康心跳但持有的某个任务失败，也可能任务 Lease 尚未过期但 Worker 已经停止写服务心跳。生产告警应同时观察心跳、Lease 过期、任务积压和最老任务年龄。
+
+### 60. 当前健康监测还有哪些生产化缺口？
+
+**标准回答：**
+
+当前已经覆盖 Core 依赖就绪、Execution Worker/Outbox Relay 心跳和 Compose 探针，但还没有把所有健康事实接入完整告警闭环。
+
+下一步会补充：
+
+- Agent Worker 独立服务心跳和长期 RUNNING Run 对账。
+- `heartbeat stale`、Execution backlog、Outbox oldest age、DEAD 数量的 Prometheus 告警。
+- PostgreSQL/Redis 故障、Kill Worker、连接池耗尽和恢复后的自动化演练。
+- 将探针、指标、日志和 Trace 关联到同一个实例 ID，区分真实故障与主动发布下线。
+
+不要把当前 Compose 探针描述成完整 Kubernetes 生产监控，也不要在没有故障实验和历史数据时声称检测延迟或可用性百分比。

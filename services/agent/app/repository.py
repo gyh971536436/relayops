@@ -1,3 +1,5 @@
+"""演示 Runtime 使用的线程安全内存 Agent Run Repository。"""
+
 import asyncio
 from copy import deepcopy
 from datetime import datetime
@@ -7,7 +9,7 @@ from .models import Diagnosis, InvestigationResult, RunStatus, RunView, StartRun
 
 
 class MemoryRunRepository:
-    """Development repository. Core/PostgreSQL remains the durable source of truth."""
+    """开发环境 Repository；Core/PostgreSQL 仍然是持久化事实来源。"""
 
     def __init__(self) -> None:
         self._runs: dict[UUID, RunView] = {}

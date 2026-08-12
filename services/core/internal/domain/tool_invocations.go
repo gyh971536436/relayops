@@ -1,3 +1,4 @@
+// tool_invocations.go 定义可审计的 Tool Call 输入和结果。
 package domain
 
 import (

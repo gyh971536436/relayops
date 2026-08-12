@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# acceptance.sh 对本地服务栈执行可复现的 HTTP 冒烟验收。
 set -euo pipefail
 
 api_base="${API_BASE:-http://localhost:8080}"

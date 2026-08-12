@@ -1,3 +1,4 @@
+// executions.go 是审批后副作用执行的 PostgreSQL 状态机，包含 Lease、重试、最终失败和 UNKNOWN_OUTCOME 对账。
 package storage
 
 import (
@@ -47,9 +48,8 @@ func (s *Store) ClaimExecutionTask(ctx context.Context, worker string, lease tim
 	return v, err
 }
 
-// ReapExpiredExecutionTasks closes tasks whose final worker lease expired. Without
-// this transition a worker crash on the last attempt would leave the task leased
-// forever because it is no longer eligible for another claim.
+// ReapExpiredExecutionTasks 关闭最终 Worker Lease 已过期的任务；否则最后一次尝试崩溃后，
+// 任务会因不再满足领取条件而永久停留在 Lease 状态。
 func (s *Store) ReapExpiredExecutionTasks(ctx context.Context, limit int) ([]domain.RoomEvent, error) {
 	if limit < 1 || limit > 100 {
 		limit = 20
@@ -241,9 +241,8 @@ func (s *Store) ResolveUnknownExecution(ctx context.Context, taskID string, resu
 	return s.CompleteExecutionTask(ctx, worker, taskID, domain.ExecutionOutcome{Result: result})
 }
 
-// RequeueUnknownExecution converts a confirmed "not found" lookup into a safe
-// retry. The target service also owns the idempotency key, so a late first
-// attempt and the retry cannot apply the side effect twice.
+// RequeueUnknownExecution 将已确认“未找到”的查询结果转换为安全重试；目标服务也持有幂等键，
+// 因此第一次延迟完成和重试不会重复产生副作用。
 func (s *Store) RequeueUnknownExecution(ctx context.Context, taskID string) (*domain.RoomEvent, error) {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {

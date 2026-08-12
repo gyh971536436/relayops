@@ -1,3 +1,4 @@
+// chatgpt-auth.ts 提供 UI 可选的宿主认证辅助函数。
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 

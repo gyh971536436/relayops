@@ -1,3 +1,4 @@
+// health.go 持久化服务心跳，并检查长驻 Worker 的心跳新鲜度，识别“端口能响应但业务停滞”。
 package storage
 
 import (
@@ -6,8 +7,7 @@ import (
 	"time"
 )
 
-// UpsertHeartbeat records progress of a long-running process. It is deliberately
-// stored in PostgreSQL so a dead process can be detected by another instance.
+// UpsertHeartbeat 记录长驻进程的工作进度；写入 PostgreSQL 便于其他实例发现进程失活。
 func (s *Store) UpsertHeartbeat(ctx context.Context, service, instance, status string, metadata map[string]any) error {
 	if service == "" || instance == "" {
 		return nil
@@ -25,8 +25,7 @@ func (s *Store) UpsertHeartbeat(ctx context.Context, service, instance, status s
 	return err
 }
 
-// CheckHeartbeat returns an error when the instance has not reported within the
-// freshness window. A bounded context should be used by callers.
+// CheckHeartbeat 在实例超过新鲜度窗口未上报时返回错误；调用方应传入有界 context。
 func (s *Store) CheckHeartbeat(ctx context.Context, service, instance string, freshness time.Duration) error {
 	if freshness <= 0 {
 		freshness = 30 * time.Second
@@ -43,8 +42,7 @@ func (s *Store) CheckHeartbeat(ctx context.Context, service, instance string, fr
 	return nil
 }
 
-// CheckServiceHeartbeat accepts any live instance, which is useful for a
-// horizontally scaled worker pool where instance IDs are generated at startup.
+// CheckServiceHeartbeat 检查指定服务是否存在任意新鲜实例，适用于实例 ID 启动时动态生成的 Worker 池。
 func (s *Store) CheckServiceHeartbeat(ctx context.Context, service string, freshness time.Duration) error {
 	if freshness <= 0 {
 		freshness = 30 * time.Second

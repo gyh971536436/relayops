@@ -1,3 +1,4 @@
+// config.go 解析环境配置，并在服务启动前校验连接池、超时和安全不变量。
 package config
 
 import (

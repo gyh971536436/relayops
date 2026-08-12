@@ -3,6 +3,8 @@ from __future__ import annotations
 import os
 import secrets
 from datetime import datetime, timezone
+"""本地 MCP 可观测性服务，暴露经过认证的只读证据工具。"""
+
 from typing import Any
 
 from mcp.server.fastmcp import FastMCP
@@ -27,7 +29,7 @@ def evidence(evidence_id: str, source_type: str, title: str, content: str, attri
 
 @mcp.tool()
 def query_metrics(incident: dict[str, Any]) -> list[dict[str, Any]]:
-    """Query read-only service metrics for an incident."""
+    """查询 Incident 对应的只读服务指标。"""
     return [evidence("metric:error-rate-v42", "METRIC", "5xx error rate regression",
         "5xx rate rose from 0.4% to 34.7% within 90 seconds of v42 rollout.",
         {"before": 0.004, "after": 0.347, "p95_ms": 1840, "version": "v42"})]
@@ -35,7 +37,7 @@ def query_metrics(incident: dict[str, Any]) -> list[dict[str, Any]]:
 
 @mcp.tool()
 def query_logs(incident: dict[str, Any]) -> list[dict[str, Any]]:
-    """Query read-only structured logs for an incident."""
+    """查询 Incident 对应的只读结构化日志。"""
     return [evidence("log:nil-currency-v42", "LOG", "Dominant checkout exception",
         "82% of failures contain currency resolver errors on v42.",
         {"error_count": 428, "share": 0.82, "version": "v42", "region": "SG"})]
@@ -43,7 +45,7 @@ def query_logs(incident: dict[str, Any]) -> list[dict[str, Any]]:
 
 @mcp.tool()
 def query_deployments(incident: dict[str, Any]) -> list[dict[str, Any]]:
-    """Query read-only deployment history for an incident."""
+    """查询 Incident 对应的只读发布历史。"""
     return [evidence("deploy:v42", "DEPLOYMENT", "Recent service rollout",
         "v42 reached 100% traffic two minutes before the alert; v41 was healthy.",
         {"from_version": "v41", "to_version": "v42", "change": "currency normalization refactor"})]
@@ -51,7 +53,7 @@ def query_deployments(incident: dict[str, Any]) -> list[dict[str, Any]]:
 
 @mcp.tool()
 def search_runbooks(incident: dict[str, Any], query: str) -> list[dict[str, Any]]:
-    """Search approved read-only operational runbooks."""
+    """搜索已审核的只读运维 Runbook。"""
     return [evidence("runbook:rb-order-rollback", "RUNBOOK", "Release regression rollback",
         "Compare version labels and dominant errors before proposing rollback.", {"query": query})]
 

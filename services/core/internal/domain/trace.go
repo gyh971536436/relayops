@@ -1,3 +1,4 @@
+// trace.go 定义跨服务 Trace、模型调用和工具事件契约。
 package domain
 
 import (

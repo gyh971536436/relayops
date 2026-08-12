@@ -1,3 +1,4 @@
+// models.go 定义核心领域实体和状态转换契约。
 package domain
 
 import (

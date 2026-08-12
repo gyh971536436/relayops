@@ -1,4 +1,4 @@
-/** Cloudflare Worker entry point for the vinext-starter template. */
+/** 托管 Web 外壳使用的 Cloudflare Worker 入口。 */
 import { handleImageOptimization, DEFAULT_DEVICE_SIZES, DEFAULT_IMAGE_SIZES } from "vinext/server/image-optimization";
 import handler from "vinext/server/app-router-entry";
 
@@ -19,10 +19,9 @@ interface ExecutionContext {
   passThroughOnException(): void;
 }
 
-// Image security config. SVG sources with .svg extension auto-skip the
-// optimization endpoint on the client side (served directly, no proxy).
-// To route SVGs through the optimizer (with security headers), set
-// dangerouslyAllowSVG: true in next.config.js and uncomment below:
+// 图片安全配置：带 .svg 后缀的资源默认跳过优化端点，直接由客户端请求。
+// 如需让 SVG 经过带安全响应头的优化器，可在 next.config.js 中设置
+// dangerouslyAllowSVG: true，并取消下面配置的注释。
 // const imageConfig: ImageConfig = { dangerouslyAllowSVG: true };
 
 const worker = {

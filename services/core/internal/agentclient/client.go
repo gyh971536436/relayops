@@ -1,3 +1,4 @@
+// client.go 调用 Agent Runtime，并校验内部回调契约。
 package agentclient
 
 import (

@@ -1,3 +1,5 @@
+"""版本化 Agent Skill 和反馈机制使用的策略/演进辅助函数。"""
+
 from __future__ import annotations
 
 import hashlib

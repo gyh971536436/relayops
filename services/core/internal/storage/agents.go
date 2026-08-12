@@ -1,3 +1,4 @@
+// agents.go 持久化 Agent Run、Step、诊断和回调状态。
 package storage
 
 import (

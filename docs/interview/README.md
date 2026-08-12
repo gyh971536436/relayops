@@ -12,7 +12,7 @@
 6. 使用 [`06-面试官视角与反问清单.md`](06-面试官视角与反问清单.md) 做反向审视和模拟面试。
 7. 使用 [`07-证据索引与验证.md`](07-证据索引与验证.md) 回到代码验证每项表述。
 8. 使用 [`08-项目八股与回答.md`](08-项目八股与回答.md) 进行最后的概念复习和模拟回答。
-9. 使用 [`08-RelayOps必背八股完整答案.md`](08-RelayOps必背八股完整答案.md) 练习按项目触发顺序整理的 56 道完整答案。
+9. 使用 [`08-RelayOps必背八股完整答案.md`](08-RelayOps必背八股完整答案.md) 练习按项目触发顺序整理的 60 道完整答案。
 
 ## 面试表达原则
 
@@ -33,14 +33,16 @@ Incident 实时协作
   → Evidence Aggregator + 带来源诊断
   → ToolCall + Approval + Executor
   → Verification Agent 验证业务恢复
+  → Health/Readiness + Worker Heartbeat 监测运行健康
 ```
 
 ## 当前验证状态
 
-在 2026-08-09 的本地验证中：
+在 2026-08-11 的本地验证中：
 
 - Go Core、Executor、demo-order 测试通过。
-- Python Agent 3 个测试通过。
+- Python Agent 测试通过。
 - Web 前端生产构建及 1 个渲染测试通过。
-- 当前仓库可见的 15 个自动化测试用例均通过。
+- Core、Executor、demo-order 与 Agent 测试通过；健康监测改动后 Core `go test ./...` 通过。
+- 已增加 `service_heartbeats`、Worker healthcheck、Core readiness 联合依赖检查和 Compose 探针。
 - 本次没有运行依赖 Docker Compose 的完整验收和 WebSocket 压测，因此不能把相关目标值当作实测成绩。

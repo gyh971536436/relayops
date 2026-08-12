@@ -1,3 +1,5 @@
+"""Agent 到 Core 的异步 HTTP 客户端，封装内部任务和回调契约。"""
+
 from __future__ import annotations
 
 from typing import Any

@@ -1,3 +1,5 @@
+"""版本化 Skill Catalog、路由规则和证据聚合辅助函数。"""
+
 from __future__ import annotations
 
 import hashlib

@@ -1,3 +1,4 @@
+// store.go 管理 PostgreSQL 连接池、迁移、连接配置和 Core/Worker 共用的数据库方法。
 package storage
 
 import (
@@ -88,8 +89,8 @@ func (s *Store) Migrate(ctx context.Context, directory string) error {
 		if err != nil {
 			return err
 		}
-		// pgconn.Exec uses PostgreSQL's simple protocol, which intentionally supports
-		// multi-statement migration files. Application queries keep pgx's prepared mode.
+		// pgconn.Exec 使用 PostgreSQL simple protocol，特意支持多语句迁移文件；
+		// 应用查询仍使用 pgx 的 prepared mode。
 		if _, err = tx.Conn().PgConn().Exec(ctx, string(body)).ReadAll(); err == nil {
 			_, err = tx.Exec(ctx, `INSERT INTO schema_migrations(version) VALUES($1)`, version)
 		}

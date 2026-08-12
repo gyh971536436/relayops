@@ -1,3 +1,4 @@
+// auth.go 持久化用户、Refresh Token 哈希和登录会话状态。
 package storage
 
 import (

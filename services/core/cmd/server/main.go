@@ -1,3 +1,4 @@
+// server 启动事务型 Core API、WebSocket Hub、PostgreSQL 存储、Redis Presence 桥接及优雅退出流程。
 package main
 
 import (
@@ -95,6 +96,7 @@ func main() {
 	_ = server.Shutdown(shutdownCtx)
 }
 
+// healthcheck 是容器探针：只有 HTTP readiness 确认必需存储依赖可达时，Core 才算就绪。
 func healthcheck() {
 	client := http.Client{Timeout: 2 * time.Second}
 	resp, err := client.Get("http://127.0.0.1:8080/health/ready")

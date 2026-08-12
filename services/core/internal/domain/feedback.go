@@ -1,3 +1,4 @@
+// feedback.go 定义 Agent Run 和评测使用的人工反馈模型。
 package domain
 
 import (

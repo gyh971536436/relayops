@@ -1,3 +1,4 @@
+// alerts.go 定义标准化告警载荷和校验规则。
 package domain
 
 import (

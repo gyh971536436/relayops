@@ -1,3 +1,4 @@
+// telemetry.go 提供低开销请求指标和 OpenTelemetry 导出钩子。
 package telemetry
 
 import (
@@ -126,8 +127,7 @@ func (m *Metrics) Prometheus() string {
 	return out
 }
 
-// ExportHTTPSpan emits the standard OTLP/HTTP JSON representation. Export is
-// intentionally best-effort: observability must never make an incident API fail.
+// ExportHTTPSpan 输出标准 OTLP/HTTP JSON 表示。导出采用尽力策略，不能让观测故障影响 Incident API。
 func (m *Metrics) ExportHTTPSpan(ctx context.Context, method, route string, status int, startedAt, finishedAt time.Time) {
 	if m.otelEndpoint == "" {
 		return

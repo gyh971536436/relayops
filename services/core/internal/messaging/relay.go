@@ -1,3 +1,4 @@
+// relay.go 实现 Transactional Outbox 的轮询发布侧。
 package messaging
 
 import (
@@ -26,8 +27,7 @@ type Relay struct {
 	MaxAttempts int
 }
 
-// RunOnce is intentionally small and deterministic: it is easy to exercise in
-// a unit test, while a long-running process can call it on a ticker.
+// RunOnce 保持短小且确定性，便于单元测试；长驻进程可以通过 Ticker 周期调用。
 func (r Relay) RunOnce(ctx context.Context) (published, retried int, err error) {
 	items, err := r.Repo.ClaimOutbox(ctx, r.Worker, r.BatchSize, r.Lease)
 	if err != nil {

@@ -1,3 +1,4 @@
+// relay 启动 Transactional Outbox 发布器，把已提交房间事件按 Lease/重试语义转发到 Kafka/Redpanda。
 package main
 
 import (
@@ -73,6 +74,7 @@ func main() {
 	}
 }
 
+// healthcheck 检查 Relay 循环是否最近上报过工作进度。
 func healthcheck() {
 	cfg, err := config.Load()
 	if err != nil {

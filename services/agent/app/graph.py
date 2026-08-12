@@ -1,3 +1,5 @@
+"""四阶段 Agent 调查图和证据聚合边界。"""
+
 from __future__ import annotations
 
 import asyncio
@@ -21,6 +23,7 @@ class GraphState(TypedDict, total=False):
 
 
 class InvestigationGraph:
+    """协调 Specialist 调用，并生成有证据依据的诊断。"""
     def __init__(
         self,
         tools: ToolRegistry | GovernedTools,
@@ -36,6 +39,7 @@ class InvestigationGraph:
         self._sinks: dict[str, CallbackSink] = {}
 
     async def run(self, request: StartRunRequest) -> GraphState:
+        """在请求 Deadline 内执行全部阶段并返回图状态。"""
         state = StageState(request=request)
         async with asyncio.timeout(request.limits.deadline_seconds):
             for stage in ("PLAN", "INVESTIGATE", "AGGREGATE", "DIAGNOSE"):
@@ -53,6 +57,7 @@ class InvestigationGraph:
         return result
 
     async def run_stage(self, stage: str, state: StageState, *, callback_url: str, callback_token: str) -> StageState:
+        """执行一个阶段，并发出结构化进度回调。"""
         request = state.request.model_copy(update={
             "callback_url": callback_url or None,
             "callback_token": callback_token or None,

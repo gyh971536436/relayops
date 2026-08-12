@@ -1,3 +1,4 @@
+// remediation.go 持久化 ToolCall、审批、版本检查和执行请求。
 package storage
 
 import (

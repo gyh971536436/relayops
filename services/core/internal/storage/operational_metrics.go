@@ -1,3 +1,4 @@
+// operational_metrics.go 输出由数据库计算的积压和连接池 Gauge 指标。
 package storage
 
 import (

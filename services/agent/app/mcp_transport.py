@@ -1,3 +1,5 @@
+"""MCP Transport 抽象，以及 Allow-list 可观测性服务适配器。"""
+
 from __future__ import annotations
 
 import json

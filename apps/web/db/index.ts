@@ -1,3 +1,4 @@
+// db/index.ts 创建可选的托管 D1/Drizzle 数据库适配器。
 import { env } from "cloudflare:workers";
 import { drizzle } from "drizzle-orm/d1";
 import * as schema from "./schema";

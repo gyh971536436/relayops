@@ -1,3 +1,4 @@
+// demo-order 是确定性的下游演示服务，用于模拟发布回归、指标和幂等回滚目标。
 package main
 
 import (

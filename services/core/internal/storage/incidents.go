@@ -1,3 +1,4 @@
+// incidents.go 管理 Incident、Room 成员关系和乐观锁状态转换。
 package storage
 
 import (

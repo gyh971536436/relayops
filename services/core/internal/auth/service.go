@@ -1,3 +1,4 @@
+// service.go 实现密码认证、JWT 签发和 Refresh Token 轮换。
 package auth
 
 import (

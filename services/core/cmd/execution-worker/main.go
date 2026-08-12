@@ -1,3 +1,4 @@
+// execution-worker 将持久化副作用 Worker 作为独立进程运行，避免慢执行或失败阻塞 Core 请求。
 package main
 
 import (
@@ -58,6 +59,7 @@ func main() {
 	executionworker.RunWithOptions(runCtx, store, client, hub, logger, executionworker.Options{WorkerID: instanceID, PollInterval: cfg.ExecutionPoll, Lease: cfg.ExecutionLease, BatchSize: 20})
 }
 
+// healthcheck 检查是否存在新鲜的 execution-worker 心跳。
 func healthcheck() {
 	cfg, err := config.Load()
 	if err != nil {
