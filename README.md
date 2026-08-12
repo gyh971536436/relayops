@@ -4,7 +4,7 @@ AI 原生故障协同与安全执行平台。
 
 本项目由 `llfcchat` 的分布式即时通信思想演进而来，面向研发团队故障响应场景，将实时协作、可靠消息、Agent 诊断、RAG、工具调用、人工审批、可观测性和评测整合为一个可运行、可压测、可解释的完整系统。
 
-Phase 1～6 已实现：Go 实时协作 Core、PostgreSQL/Redis、Transactional Outbox、Kafka/Redpanda Relay、告警 Webhook，以及 FastAPI + LangGraph 层级式多 Agent。Agent Worker 通过持久任务、租约和阶段 Checkpoint 支持崩溃恢复；诊断后的修复提案通过人工审批和白名单 Executor 幂等回滚，再由持久 Verification Task 验证 SLO 恢复。
+当前已实现：Go 实时协作 Core、PostgreSQL/Redis、Transactional Outbox、Kafka/Redpanda Relay、Consumer Group、Inbox 幂等读模型投影、Retry/DLQ、告警 Webhook，以及 FastAPI + 自研 asyncio 层级式多 Agent。Agent Worker 通过持久任务、租约和阶段 Checkpoint 支持崩溃恢复；诊断后的修复提案通过人工审批和白名单 Executor 幂等回滚，再由持久 Verification Task 验证 SLO 恢复。
 
 ## 文档入口
 
@@ -28,6 +28,7 @@ Phase 1～6 已实现：Go 实时协作 Core、PostgreSQL/Redis、Transactional 
 - [Phase 13 安全异步执行与 RBAC](docs/PHASE13.md)
 - [后端升级 Phase 5：异步执行与恢复](docs/backend-upgrades/PHASE5-异步执行与恢复.md)
 - [后端升级 Phase 7：连接池与水平扩展](docs/backend-upgrades/PHASE7-连接池与水平扩展.md)
+- [后端升级 Phase 8：Kafka/Redpanda Consumer 闭环](docs/backend-upgrades/PHASE8-Kafka消费者闭环.md)
 - [简历与面试准备资料](docs/interview/README.md)
 - [Phase 1 架构边界](docs/adr/001-phase-1-boundaries.md)
 - [层级式多 Agent 架构决策](docs/adr/002-hierarchical-multi-agent.md)

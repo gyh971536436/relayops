@@ -41,7 +41,6 @@ Presence 可以从连接重建，Redis 丢失不会丢历史消息。连接使�
 ## 当前边界
 
 - Phase 1 只有一个 Core/Gateway 实例；跨实例广播将在 Phase 2 通过 Kafka 完成。
-- Redpanda 已提供但尚未进入消息链路。
+- Phase 1 当时 Redpanda 只准备了基础设施；后续 Phase 8 已接入 Outbox Producer、Consumer Group、Inbox 投影和 Retry/DLQ。
 - Agent、RAG、审批和故障演示属于 Phase 3/4。
 - 当前机器没有 Docker CLI，因此本次已验证 Go 单测与前端构建，Compose 联调需在 Docker Desktop 可用后执行。
-

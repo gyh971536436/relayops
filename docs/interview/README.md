@@ -13,6 +13,7 @@
 7. 使用 [`07-证据索引与验证.md`](07-证据索引与验证.md) 回到代码验证每项表述。
 8. 使用 [`08-项目八股与回答.md`](08-项目八股与回答.md) 进行最后的概念复习和模拟回答。
 9. 使用 [`08-RelayOps必背八股完整答案.md`](08-RelayOps必背八股完整答案.md) 练习按项目触发顺序整理的 60 道完整答案。
+10. 阅读 [`Phase 8 Kafka 消费者闭环`](../backend-upgrades/PHASE8-Kafka消费者闭环.md)，掌握 Consumer、Inbox、Offset、Retry 和 DLQ 的实际落点。
 
 ## 面试表达原则
 
@@ -34,6 +35,7 @@ Incident 实时协作
   → ToolCall + Approval + Executor
   → Verification Agent 验证业务恢复
   → Health/Readiness + Worker Heartbeat 监测运行健康
+  → Kafka Consumer Group + Inbox + Read Model + Retry/DLQ
 ```
 
 ## 当前验证状态

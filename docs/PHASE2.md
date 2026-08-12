@@ -10,6 +10,8 @@
 - `inbox_messages(consumer_name, event_id)` 提供消费端去重原语。
 - `internal/messaging` 提供 transport-neutral Relay、Kafka Publisher，以及可替换的 fake publisher。
 - `cmd/relay` 是独立 relay 进程；Compose 中的 `outbox-relay` 使用同一 Core 镜像运行它。
+- `cmd/event-consumer` 使用 Consumer Group 消费主 Topic 和 Retry Topic，在同一 PostgreSQL 事务中写 Inbox 与 `room_event_projections`，成功后手动提交 Offset。
+- 非法消息进入 DLQ，投影失败最多重试 3 次，超过次数进入 DLQ。
 
 ## 设计原因
 
@@ -32,6 +34,7 @@ GOCACHE=/tmp/relayops-gocache go vet ./...
 ```bash
 docker compose up --build
 docker compose logs -f outbox-relay
+docker compose logs -f event-consumer
 ```
 
 创建 Incident 或发送消息后，在 PostgreSQL 中检查：
@@ -39,6 +42,11 @@ docker compose logs -f outbox-relay
 ```sql
 SELECT event_type, status, attempts, published_at
 FROM outbox_messages ORDER BY created_at DESC;
+
+SELECT consumer_name, event_id, room_id, room_seq, event_type
+FROM room_event_projections ORDER BY consumed_at DESC;
 ```
 
 停止 `outbox-relay`、继续创建消息、再启动 Relay，验证积压消息最终变成 `PUBLISHED`。重复启动多个 Relay，验证同一条消息不会被两个 worker 同时持有租约。
+
+重复发布相同 Event ID，验证 `room_event_projections` 不增加第二条记录；发送非法 JSON，验证消息进入 `relayops.room-events.dlq`。当前还需要在真实多分区环境补充重平衡、Broker 故障、Consumer Lag 和人工 DLQ 重放实验。

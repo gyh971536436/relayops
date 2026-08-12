@@ -144,6 +144,34 @@ services:
       timeout: 3s
       retries: 3
 
+  event-consumer:
+    build:
+      context: ./services/core
+    command: ["/app/event-consumer"]
+    environment:
+      DATABASE_URL: postgres://relayops:relayops@postgres:5432/relayops?sslmode=disable
+      DB_MAX_CONNS: 10
+      DB_MIN_CONNS: 1
+      DB_HEALTH_CHECK_PERIOD: 30s
+      KAFKA_BROKERS: redpanda:9092
+      KAFKA_CONSUMER_GROUP: relayops-room-projection
+      KAFKA_TOPIC: relayops.room-events
+      KAFKA_RETRY_TOPIC: relayops.room-events.retry
+      KAFKA_DLQ_TOPIC: relayops.room-events.dlq
+      INSTANCE_ID: event-consumer
+      HEARTBEAT_STALE_AFTER: 30s
+      JWT_SECRET: local-compose-secret-change-before-production
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redpanda:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "/app/event-consumer", "healthcheck"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+
   demo-order:
     build:
       context: ./services/demo-order

@@ -42,6 +42,10 @@ type Config struct {
 	ExecutionPoll       time.Duration
 	ExecutionLease      time.Duration
 	HeartbeatStaleAfter time.Duration
+	KafkaGroupID        string
+	KafkaTopic          string
+	KafkaRetryTopic     string
+	KafkaDLQTopic       string
 }
 
 func Load() (Config, error) {
@@ -161,6 +165,10 @@ func Load() (Config, error) {
 		ExecutionPoll:       executionPoll,
 		ExecutionLease:      executionLease,
 		HeartbeatStaleAfter: heartbeatStaleAfter,
+		KafkaGroupID:        env("KAFKA_CONSUMER_GROUP", "relayops-room-projection"),
+		KafkaTopic:          env("KAFKA_TOPIC", "relayops.room-events"),
+		KafkaRetryTopic:     env("KAFKA_RETRY_TOPIC", "relayops.room-events.retry"),
+		KafkaDLQTopic:       env("KAFKA_DLQ_TOPIC", "relayops.room-events.dlq"),
 	}
 	if len(cfg.JWTSecret) < 32 {
 		return Config{}, fmt.Errorf("JWT_SECRET must be at least 32 characters")

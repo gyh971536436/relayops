@@ -24,6 +24,32 @@ type OutboxMessage struct {
 	Attempts      int             `json:"attempts"`
 }
 
+// ApplyRoomEventProjection 在 Inbox 去重和读模型写入之间使用同一事务，
+// 只有事务成功后 Consumer 才应提交 Kafka Offset。
+func (s *Store) ApplyRoomEventProjection(ctx context.Context, consumer string, item OutboxMessage) (bool, error) {
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return false, err
+	}
+	defer tx.Rollback(ctx)
+	var inserted bool
+	err = tx.QueryRow(ctx, `INSERT INTO inbox_messages(consumer_name,event_id) VALUES($1,$2) ON CONFLICT DO NOTHING RETURNING true`, consumer, item.ID).Scan(&inserted)
+	if err == pgx.ErrNoRows {
+		return false, tx.Commit(ctx)
+	}
+	if err != nil {
+		return false, err
+	}
+	_, err = tx.Exec(ctx, `INSERT INTO room_event_projections(consumer_name,event_id,room_id,room_seq,event_type,payload,headers) VALUES($1,$2,$3,COALESCE(NULLIF(($4::jsonb->>'room_seq'),'')::bigint,0),$5,$6,$4)`, consumer, item.ID, item.AggregateID, item.Headers, item.EventType, item.Payload)
+	if err != nil {
+		return false, err
+	}
+	if err = tx.Commit(ctx); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
 // ClaimOutbox 原子领取消息并写入 Lease。SKIP LOCKED 允许多个 Relay Worker 并行，
 // 避免同时发布同一条待处理记录。
 func (s *Store) ClaimOutbox(ctx context.Context, worker string, limit int, lease time.Duration) ([]OutboxMessage, error) {

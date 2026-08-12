@@ -11,7 +11,7 @@
 - Runbook 检索是轻量离线检索，不是完整的生产级 RAG。
 - 当前评测 baseline 用于系统回归，不是线上模型效果。
 - 当前是 Docker 演示环境，不能宣称已经过生产环境验证。
-- Kafka Consumer/Inbox 闭环尚未实现。
+- 已实现 Kafka Consumer/Inbox/读模型闭环；真实多分区故障演练、DLQ 人工重放和 Consumer Lag 告警仍待补齐。
 - 已实现 Core 间 Redis Pub/Sub 广播基础，但尚未拆成独立 Realtime Gateway，仍需通过 `room_seq` 补拉保证可靠恢复。
 
 ## 目录
@@ -217,7 +217,7 @@ Kafka 不负责保存 RelayOps 的最终业务状态。消费者可能落后，�
 
 同步 RPC 适合登录、权限检查和必须立即返回的查询；Kafka 适合允许最终一致、需要异步扩展的工作。是否异步化取决于业务语义，不是“用了 Kafka 就更高级”。
 
-**项目落点：** 当前仓库实现的是 RoomEvent Outbox 到 Kafka/Redpanda 的发布链路；尚未实现实际 Kafka Consumer，只有 `inbox_messages` 去重原语。
+**项目落点：** 当前仓库实现了 RoomEvent Outbox 到 Kafka/Redpanda 的发布链路，并由独立 `event-consumer` 使用 Consumer Group 消费主 Topic/Retry Topic。Consumer 在同一 PostgreSQL 事务内写 `inbox_messages` 和 `room_event_projections`，成功后手动提交 Offset；异常消息进入 Retry，超过 3 次进入 DLQ。
 
 **高频追问：** 为什么本地用 Redpanda？它兼容 Kafka API，能降低本地演示成本，但不能据此声称已经验证大规模 Kafka 集群运维能力。
 
@@ -297,11 +297,11 @@ Relay 周期性领取 `PENDING` 或租约过期的 `PROCESSING` 消息，把它�
 
 数据库事务提交后再提交 Kafka Offset。若事务成功但 Offset 提交前崩溃，消息会重新投递，但 Inbox 会识别为重复，因此业务结果保持不变。
 
-**项目落点：** 当前仓库创建了 `inbox_messages` 表和 `TryBeginInbox` 方法，但没有实际 Kafka Consumer，而且该方法自身直接使用连接池，不提供与业务写入共用事务的完整消费模板。
+**项目落点：** 当前仓库的 `event-consumer` 已将 Inbox 插入和 `room_event_projections` 投影放在同一 PostgreSQL 事务中，并在事务成功后调用 `CommitMessages`。`TryBeginInbox` 仍保留为通用原语，投影路径使用同事务实现避免中间状态。
 
 **高频追问：** 外部 HTTP 副作用能否与 Inbox 同事务？不能；需要目标系统支持幂等键，或者引入本地状态机、Outbox 和对账处理不确定结果。
 
-**避免踩坑：** 不要因为存在 Inbox 表就声称幂等消费闭环已经实现，更不能声称端到端 Exactly Once。
+**避免踩坑：** 幂等消费闭环已经实现，但仍不能声称端到端 Exactly Once；Offset 提交前崩溃仍会重复投递，只是 Inbox 让业务效果收敛。
 
 ### 18. Kafka/Outbox 链路如何处理顺序、积压和失败恢复？
 
@@ -313,7 +313,7 @@ Relay 周期性领取 `PENDING` 或租约过期的 `PROCESSING` 消息，把它�
 
 故障恢复应覆盖三个窗口：数据库提交后、Kafka 发布前崩溃要能补发；Kafka 成功后、Outbox 标记前崩溃要能承受重复；消费者业务事务提交后、Offset 提交前崩溃要能通过 Inbox 去重。只有把这三个实验跑通，才能证明设计语义。
 
-**项目落点：** 当前实现有固定重试和 `DEAD` 状态，但尚未看到完整的 DLQ 告警、人工重放接口、已发布记录归档以及真实 Kafka Consumer 故障实验。
+**项目落点：** 当前 Consumer 已实现 Retry Topic、最多 3 次重试和 DLQ；仍缺 DLQ 告警、人工重放接口、已发布记录归档、延迟重试和真实 Kafka Consumer 故障实验。
 
 **高频追问：** `DEAD` 后能否直接重放？需要先确认失败原因和消费者幂等能力，再保留原事件 ID进行受控重放，并记录操作者、原因和结果。
 
