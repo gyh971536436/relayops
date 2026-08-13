@@ -513,6 +513,28 @@ services/agent/tests/test_replay.py
 要求：报告可重复、标准答案不被候选版本覆盖、写工具在 Replay 中必须 Mock。完成后运行全量评测并展示一份新旧版本 diff。
 ```
 
+### 阶段 5 实际实现（2026-08）
+
+本阶段已落地 `evals/replay.py`、`evals/compare.py` 和 `evals/gates.py`：
+
+- Replay 使用 `cases/{validation,holdout}` 中的冻结 Fixture，仍然通过只读 Tool Registry，不访问真实生产工具，也不会执行写工具。
+- `compare_reports` 同时输出汇总指标 delta 和 Case 级 changed fields；Holdout 报告只比较公开运行字段，不复制标准答案、预测根因或引用答案。
+- `GatePolicy` 默认要求未授权工具率为 0、引用正确率为 1、必需证据保留率为 1；相对 baseline 时还检查根因准确率、正确拒答、证据覆盖、P95 延迟（最多回退 20%，并为低延迟离线 Fixture 保留 5ms 测量噪声下限）、错误率和超时率。
+- 报告继续记录 Dataset SHA、Git Commit、Worktree Fingerprint、Prompt/Skill/Tool/Model/Compression 版本；候选报告可以单独保存后再离线比较。
+- `metrics.py` 新增 P50/P95、错误率和超时率，门禁输出结构化 `code/message/actual/threshold`，便于 CI 或发布系统消费。
+
+Replay 示例：
+
+```bash
+cd services/agent
+../../.venv/bin/python -m evals.replay \
+  --split validation --compression --json --fail-on-regression
+../../.venv/bin/python -m evals.replay \
+  --split holdout --compression --json --fail-on-regression
+```
+
+Validation 默认可输出 Case 级差异；Holdout 只输出汇总与安全字段。若 Dataset SHA 不一致，应先停止比较，避免把不同样本集误判成版本收益。
+
 ---
 
 ## 阶段 6：Trace、成本与可观测性

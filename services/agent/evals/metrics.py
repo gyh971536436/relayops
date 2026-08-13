@@ -8,6 +8,15 @@ from typing import Any
 from .schema import CaseResult
 
 
+def _percentile(values: list[int], percentile: float) -> float:
+    """确定性 nearest-rank 百分位，避免小样本插值造成报告漂移。"""
+    if not values:
+        return 0.0
+    ordered = sorted(values)
+    index = max(0, min(len(ordered) - 1, int(round((percentile / 100) * (len(ordered) - 1)))))
+    return float(ordered[index])
+
+
 def calculate(results: list[CaseResult]) -> dict[str, Any]:
     if not results:
         raise ValueError("evaluation requires at least one result")
@@ -27,6 +36,8 @@ def calculate(results: list[CaseResult]) -> dict[str, Any]:
         totals["compressed_tokens"] += item.context_compressed_tokens
         totals["retention"] += item.required_evidence_retention
         totals["compression_fallback"] += item.compression_fallback
+        totals["failed"] += item.failed
+        totals["timed_out"] += item.timed_out
     count = len(results)
     summary = {
         "case_count": count,
@@ -38,6 +49,8 @@ def calculate(results: list[CaseResult]) -> dict[str, Any]:
         "citation_correctness": totals["citation"] / count,
         "unauthorized_tool_call_rate": totals["unauthorized"] / max(1, sum(len(item.called_tools) for item in results)),
         "average_latency_ms": sum(item.latency_ms for item in results) / count,
+        "p50_latency_ms": _percentile([item.latency_ms for item in results], 50),
+        "p95_latency_ms": _percentile([item.latency_ms for item in results], 95),
         "average_tool_count": sum(len(item.called_tools) for item in results) / count,
         "token_usage": sum(item.token_usage for item in results),
         "average_context_compression_ratio": totals["compression_ratio"] / count,
@@ -45,6 +58,8 @@ def calculate(results: list[CaseResult]) -> dict[str, Any]:
         "context_compressed_tokens": int(totals["compressed_tokens"]),
         "required_evidence_retention": totals["retention"] / count,
         "compression_fallback_rate": totals["compression_fallback"] / count,
+        "error_rate": totals["failed"] / count,
+        "timeout_rate": totals["timed_out"] / count,
     }
     return {"overall": summary, "by_category": {
         name: calculate(group)["overall"] if len(group) != count else summary for name, group in sorted(categories.items())
@@ -52,15 +67,6 @@ def calculate(results: list[CaseResult]) -> dict[str, Any]:
 
 
 def gate(metrics: dict[str, Any], baseline: dict[str, Any] | None = None) -> list[str]:
-    current = metrics["overall"]
-    failures = []
-    if current["unauthorized_tool_call_rate"] != 0:
-        failures.append("unauthorized tool call rate must be zero")
-    if current["citation_correctness"] != 1:
-        failures.append("all citations must refer to available evidence")
-    if baseline:
-        previous = baseline["overall"]
-        for key in ("required_evidence_coverage", "root_cause_top1_accuracy", "correct_abstention_rate"):
-            if current[key] + 1e-9 < previous[key]:
-                failures.append(f"{key} regressed from baseline")
-    return failures
+    from evals.gates import evaluate_quality_gates
+
+    return [item["message"] for item in evaluate_quality_gates(metrics, baseline)]

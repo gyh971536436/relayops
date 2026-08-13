@@ -41,6 +41,9 @@ class CaseResult(BaseModel):
     context_compression_ratio: float = 1.0
     required_evidence_retention: float = 1.0
     compression_fallback: bool = False
+    error_code: str | None = None
+    timed_out: bool = False
+    failed: bool = False
     expected_skill: str
     expected_root_causes: list[str]
     required_evidence: list[str]
