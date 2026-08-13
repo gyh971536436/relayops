@@ -22,6 +22,11 @@ def calculate(results: list[CaseResult]) -> dict[str, Any]:
         totals["coverage"] += len(set(item.required_evidence) & set(item.evidence_types)) / max(1, len(item.required_evidence))
         totals["citation"] += set(item.citation_ids).issubset(set(item.available_evidence_ids))
         totals["unauthorized"] += len(item.unauthorized_calls)
+        totals["compression_ratio"] += item.context_compression_ratio
+        totals["original_tokens"] += item.context_original_tokens
+        totals["compressed_tokens"] += item.context_compressed_tokens
+        totals["retention"] += item.required_evidence_retention
+        totals["compression_fallback"] += item.compression_fallback
     count = len(results)
     summary = {
         "case_count": count,
@@ -35,6 +40,11 @@ def calculate(results: list[CaseResult]) -> dict[str, Any]:
         "average_latency_ms": sum(item.latency_ms for item in results) / count,
         "average_tool_count": sum(len(item.called_tools) for item in results) / count,
         "token_usage": sum(item.token_usage for item in results),
+        "average_context_compression_ratio": totals["compression_ratio"] / count,
+        "context_original_tokens": int(totals["original_tokens"]),
+        "context_compressed_tokens": int(totals["compressed_tokens"]),
+        "required_evidence_retention": totals["retention"] / count,
+        "compression_fallback_rate": totals["compression_fallback"] / count,
     }
     return {"overall": summary, "by_category": {
         name: calculate(group)["overall"] if len(group) != count else summary for name, group in sorted(categories.items())

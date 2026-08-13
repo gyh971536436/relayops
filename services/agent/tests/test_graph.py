@@ -1,6 +1,7 @@
 from uuid import uuid4
 
 from app.graph import InvestigationGraph
+from app.compression import ContextCompressionError
 import pytest
 
 from app.models import Diagnosis, IncidentContext, RunStatus, StartRunRequest
@@ -38,6 +39,8 @@ async def test_graph_exposes_ledger_ids_and_rejects_unknown_citations() -> None:
     assert state["evidence_ids"] == [item.evidence_id for item in state["evidence"]]
     assert state["evidence_ledger_version"] == "v1"
     assert state["conflicts"] == []
+    assert state["shadow_context"].version == "v1"
+    assert state["shadow_context"].estimated_tokens <= state["shadow_context"].budget.max_context_tokens
 
     class InvalidCitationReasoner(DeterministicReasoner):
         async def diagnose(self, incident, evidence, partial_agents, request=None):
@@ -52,3 +55,43 @@ async def test_graph_exposes_ledger_ids_and_rejects_unknown_citations() -> None:
     invalid_request = request.model_copy(update={"run_id": uuid4()})
     with pytest.raises(ValueError, match="unknown evidence ids"):
         await invalid_graph.run(invalid_request)
+
+
+async def test_graph_can_use_compressed_context_behind_feature_flag() -> None:
+    graph = InvestigationGraph(
+        ToolRegistry(FixtureObservabilitySource(), RunbookSearch()),
+        context_compression_enabled=True,
+    )
+    request = StartRunRequest(incident=IncidentContext(
+        incident_id=uuid4(), room_id=uuid4(), title="order-service errors",
+        severity="SEV1", service_name="order-service", environment="staging",
+    ))
+
+    state = await graph.run(request)
+
+    assert state["compression_report"] is not None
+    assert state["compression_report"].fallback is False
+    assert state["compressed_context"] is not None
+    assert state["diagnosis"].evidence_ids
+
+
+async def test_graph_falls_back_to_raw_evidence_when_compression_fails() -> None:
+    class FailingCompressor:
+        def compress(self, snapshot):
+            raise ContextCompressionError("fixture compression failure")
+
+    graph = InvestigationGraph(
+        ToolRegistry(FixtureObservabilitySource(), RunbookSearch()),
+        context_compression_enabled=True,
+        compressor=FailingCompressor(),  # type: ignore[arg-type]
+    )
+    request = StartRunRequest(incident=IncidentContext(
+        incident_id=uuid4(), room_id=uuid4(), title="order-service errors",
+        severity="SEV1", service_name="order-service", environment="staging",
+    ))
+
+    state = await graph.run(request)
+
+    assert state["compressed_context"] is None
+    assert state["compression_report"].fallback is True
+    assert state["diagnosis"].evidence_ids

@@ -67,6 +67,7 @@ class DurableStageRunner:
                         state,
                         callback_url=self._callback_url(request.run_id),
                         callback_token=self.core.token,
+                        parent_deadline_at=lease.task.deadline_at,
                     )
             await self.core.trace({
                 "trace_id": request.trace_id, "run_id": str(request.run_id), "task_id": str(lease.task.task_id),

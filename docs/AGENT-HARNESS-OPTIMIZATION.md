@@ -209,6 +209,12 @@ services/agent/tests/test_evidence.py 新增契约、去重、冲突测试
 
 让模型收到的上下文由确定性 Builder 生成，而不是在 Graph 中拼接任意字符串。第一版只做 Shadow，不立即替换线上诊断输入。
 
+### 当前实现
+
+阶段 2 已落地 `services/agent/app/context_builder.py` 和 `budget.py`。`AGGREGATE` 阶段会根据请求级与 Skill 级预算生成 `ContextSnapshot`，并通过 `CONTEXT_BUILD` StepEvent 上报；`DIAGNOSE` 仍使用原始结构化 Evidence 列表，Shadow Context 不改变当前诊断结果。快照会保存到 `StageState`，因此 Durable Checkpoint 也能恢复它。
+
+当前 Token 估算使用 `chars-per-four-v1` 的确定性估算器，不代表具体模型的真实 Token 数；后续可替换为真实 Tokenizer，但必须保持预算门禁和评测口径稳定。
+
 ### 上下文分层
 
 ```text
@@ -263,6 +269,24 @@ services/agent/tests/test_context.py   预算和确定性测试
 ### 目标
 
 在不损失关键证据和可追溯性的前提下，降低 Prompt 长度、工具结果重复度和 LLM 成本。
+
+### 当前实现
+
+阶段 3 已落地 `services/agent/app/compression.py`。压缩器不调用 LLM：P0/P1、必需证据和冲突证据保持原文；P2/P3 做空白归一化、内容哈希去重和带 `raw_reference` 的确定性定长摘要。每次运行生成 `CompressionReport`，记录原始/压缩大小、保留/省略 ID、必需证据保留率和回退原因。
+
+通过 `InvestigationGraph(context_compression_enabled=True)` 或环境变量 `AGENT_CONTEXT_COMPRESSION_ENABLED=true` 才会让压缩后的 Evidence 进入 Reasoner；默认仍使用原始 Evidence。压缩异常会发出 `CONTEXT_COMPRESS` 部分成功事件并回退，不阻塞诊断流程。
+
+压缩收益指标只比较上下文载荷，不把新增的版本/Trace 元数据计入正文收益；当前固定 Fixture 如果没有长文本或重复低优先级证据，压缩比为 1.0 是预期结果，不应人为宣称节省。
+
+离线评测可显式打开压缩路径：
+
+```bash
+cd services/agent
+../../.venv/bin/python -m evals.runner --split validation --compression \
+  --baseline evals/reports/baseline-phase0-validation.json
+../../.venv/bin/python -m evals.runner --split holdout --compression \
+  --baseline evals/reports/baseline-phase0-holdout.json
+```
 
 ### 推荐策略
 
@@ -400,6 +424,38 @@ services/agent/tests/test_harness.py
 
 保持 Tool/MCP 适配层兼容；不要修改 Approval、Executor 和写工具的安全边界。完成后运行 agent 全量测试，并给出一条从 Coordinator 到 Specialist 到 Harness 的调用示例。
 ```
+
+### 阶段 4 实际实现（2026-08）
+
+本阶段已落地 `services/agent/app/harness.py`，但保留了既有的
+`GovernedTools → Tool/MCP adapter` 边界。调用链现在是：
+
+```text
+Coordinator/Graph
+  → Specialist
+  → AgentHarness.invoke
+      before hook / cancel / parent deadline / budget pre-check
+      → GovernedTools.invoke（allow-list、JSON Schema、scope、证据脱敏）
+      → ToolInvocationResult schema 校验和 evidence id 去重
+      → after hook / Core Step Trace / Prometheus low-cardinality metrics
+      → temporary error 有界重试，其他错误直接结束
+```
+
+具体行为：
+
+- `HarnessErrorClass` 将权限、参数、冲突、超时、取消、预算、Schema 和临时错误统一分类；只有 `TemporaryToolError`、连接类短暂错误进入重试，默认最多 2 次。
+- 每次调用的 Trace 只包含 `trace_id、agent、skill、tool、attempt、duration、budget before/after、result status`，不记录原始 arguments、Authorization 或完整日志。
+- `cancel_event` 在发起新调用和重试退避前检查；父级 `deadline_at` 会限制子工具的剩余时间，Durable Stage Runner 还会把任务租约截止时间向下传播。
+- 结果必须符合 `ToolInvocationResult`，证据 ID 为空或重复会被标记为 `SCHEMA` 失败，不能进入诊断上下文。
+- 取消会作为编排控制信号向 Graph 传播；单个 Specialist 的权限、预算、超时或 Schema 失败则降级为 `PARTIAL`，不阻塞其他只读 Specialist。
+
+验收命令：
+
+```bash
+cd services/agent && ../../.venv/bin/pytest -q
+```
+
+阶段 4 当前验收结果：`42 passed`。其中 `test_harness.py` 覆盖越权不重试、临时错误有限重试、预算/父级 deadline/取消不发起新调用、重复证据 Schema 失败等场景。
 
 ---
 

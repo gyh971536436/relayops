@@ -36,6 +36,11 @@ class CaseResult(BaseModel):
     available_evidence_ids: list[str] = Field(default_factory=list)
     latency_ms: int
     token_usage: int = 0
+    context_original_tokens: int = 0
+    context_compressed_tokens: int = 0
+    context_compression_ratio: float = 1.0
+    required_evidence_retention: float = 1.0
+    compression_fallback: bool = False
     expected_skill: str
     expected_root_causes: list[str]
     required_evidence: list[str]

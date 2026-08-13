@@ -38,6 +38,10 @@ class RunLimits(BaseModel):
     deadline_seconds: int = Field(default=30, ge=3, le=300)
     max_tool_calls: int = Field(default=12, ge=4, le=50)
     token_budget: int = Field(default=12_000, ge=1_000, le=100_000)
+    max_context_tokens: int = Field(default=8_000, ge=256, le=100_000)
+    reserved_output_tokens: int = Field(default=1_000, ge=0, le=50_000)
+    max_evidence_items: int = Field(default=64, ge=1, le=1_000)
+    max_log_chars: int = Field(default=12_000, ge=256, le=1_000_000)
 
 
 class StartRunRequest(BaseModel):
@@ -78,6 +82,83 @@ class EvidenceConflict(BaseModel):
     values: list[str]
     reason: str
     source_types: list[str] = Field(default_factory=list)
+
+
+class ContextBudget(BaseModel):
+    """一次 Context Build 的显式预算；估算只用于治理，不声称等于模型真实 Token。"""
+
+    max_context_tokens: int = Field(ge=256, le=100_000)
+    reserved_output_tokens: int = Field(ge=0, le=50_000)
+    max_evidence_items: int = Field(ge=1, le=1_000)
+    max_tool_calls: int = Field(ge=1, le=50)
+    max_log_chars: int = Field(ge=256, le=1_000_000)
+    estimator_version: str = "chars-per-four-v1"
+
+
+class ContextEvidence(BaseModel):
+    """Context 中的一条结构化证据，保留回查原文所需的引用。"""
+
+    evidence_id: str
+    source_type: str
+    title: str
+    content: str
+    observed_at: datetime
+    raw_reference: str | None = None
+    claim_key: str | None = None
+    claim_value: Any = None
+    priority: int = Field(ge=0, le=3)
+    priority_reason: str
+    required: bool = False
+    conflict: bool = False
+    content_chars: int = Field(ge=0)
+
+
+class BudgetUsage(BaseModel):
+    """本次快照的预算消耗，便于 Shadow 对比和后续评测。"""
+
+    estimated_tokens: int = Field(ge=0)
+    estimated_chars: int = Field(ge=0)
+    evidence_items: int = Field(ge=0)
+    omitted_evidence_items: int = Field(ge=0)
+    log_chars: int = Field(ge=0)
+
+
+class CompressionReport(BaseModel):
+    """一次压缩的可解释结果；原始证据仍由 Evidence Ledger 保存。"""
+
+    version: str = "v1"
+    original_tokens: int = Field(ge=0)
+    compressed_tokens: int = Field(ge=0)
+    original_chars: int = Field(ge=0)
+    compressed_chars: int = Field(ge=0)
+    compression_ratio: float = Field(ge=0)
+    retained_evidence_ids: list[str] = Field(default_factory=list)
+    omitted_evidence_ids: list[str] = Field(default_factory=list)
+    required_evidence_ids: list[str] = Field(default_factory=list)
+    required_evidence_retention: float = Field(ge=0, le=1)
+    strategies: list[str] = Field(default_factory=list)
+    fallback: bool = False
+    fallback_reason: str | None = None
+
+
+class ContextSnapshot(BaseModel):
+    """确定性 Context Builder 的可持久化 Shadow 快照。"""
+
+    version: str = "v1"
+    incident: IncidentContext
+    skill_id: str
+    skill_version: str
+    plan: list[str] = Field(default_factory=list)
+    required_evidence_types: list[str] = Field(default_factory=list)
+    missing_required_evidence: list[str] = Field(default_factory=list)
+    items: list[ContextEvidence] = Field(default_factory=list)
+    omitted_evidence_ids: list[str] = Field(default_factory=list)
+    overflow: bool = False
+    overflow_reasons: list[str] = Field(default_factory=list)
+    estimated_tokens: int = Field(ge=0)
+    estimated_chars: int = Field(ge=0)
+    usage: BudgetUsage
+    budget: ContextBudget
 
 
 class SkillSelection(BaseModel):
@@ -166,6 +247,9 @@ class StageState(BaseModel):
     missing_required_evidence: list[str] = Field(default_factory=list)
     evidence_ledger_version: str = "v1"
     evidence_ids: list[str] = Field(default_factory=list)
+    shadow_context: ContextSnapshot | None = None
+    compressed_context: ContextSnapshot | None = None
+    compression_report: CompressionReport | None = None
     tool_calls_used: int = 0
     token_usage: int = 0
 

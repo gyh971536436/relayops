@@ -71,6 +71,7 @@ class InvocationContext:
     service_name: str
     environment: str
     trace_id: str
+    stage: str = "INVESTIGATE"
     permission: str = "observability:read"
     calls_used: int = 0
     tokens_used: int = 0
@@ -178,7 +179,7 @@ class GovernedTools:
 
     @staticmethod
     def _key(context: InvocationContext, call: ToolCall, sequence: int) -> str:
-        raw = f"{context.run_id}:{context.task_id}:{context.skill_id}:{call.agent_name}:{call.tool_name}:{sequence}"
+        raw = f"{context.run_id}:{context.task_id}:{context.skill_id}:{context.stage}:{call.agent_name}:{call.tool_name}:{sequence}"
         return hashlib.sha256(raw.encode()).hexdigest()
 
 
