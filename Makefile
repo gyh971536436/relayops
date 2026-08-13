@@ -1,4 +1,4 @@
-.PHONY: infra-up infra-down core execution-worker agent demo-order web test build smoke
+.PHONY: infra-up infra-down core execution-worker agent demo-order web test build smoke agent-baseline
 
 infra-up:
 	docker compose up -d postgres redis redpanda
@@ -14,6 +14,9 @@ execution-worker:
 
 agent:
 	cd services/agent && ../../.venv/bin/uvicorn app.main:app --reload --port 8000
+
+agent-baseline:
+	cd services/agent && ../../.venv/bin/python -m evals.baseline
 
 demo-order:
 	cd services/demo-order && go run .

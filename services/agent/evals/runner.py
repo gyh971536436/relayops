@@ -20,6 +20,31 @@ from evals.schema import CaseResult, EvalCase
 
 
 ROOT = Path(__file__).resolve().parent
+REPO_ROOT = ROOT.parents[2]
+
+
+def git_metadata() -> dict[str, str | bool]:
+    """记录代码版本和工作区状态，避免脏工作区伪装成可复现版本。"""
+    try:
+        commit = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True, cwd=REPO_ROOT).strip()
+        status = subprocess.check_output(["git", "status", "--porcelain=v1"], text=True, cwd=REPO_ROOT)
+        diff = subprocess.check_output(["git", "diff", "--binary", "HEAD"], cwd=REPO_ROOT)
+        untracked = subprocess.check_output(
+            ["git", "ls-files", "--others", "--exclude-standard", "-z"], cwd=REPO_ROOT
+        ).split(b"\0")
+        snapshot = bytearray(status.encode() + b"\0" + diff)
+        generated_reports = (ROOT / "reports").resolve()
+        for raw_path in sorted(path for path in untracked if path):
+            path = (REPO_ROOT / raw_path.decode("utf-8")).resolve()
+            if path.is_file() and REPO_ROOT in path.parents and generated_reports not in path.parents:
+                snapshot.extend(b"\0untracked:")
+                snapshot.extend(raw_path)
+                snapshot.extend(b"\0")
+                snapshot.extend(path.read_bytes())
+        fingerprint = hashlib.sha256(snapshot).hexdigest()
+        return {"commit": commit, "dirty": bool(status.strip()), "worktree_sha256": fingerprint}
+    except (OSError, subprocess.CalledProcessError):
+        return {"commit": "unknown", "dirty": True, "worktree_sha256": "unknown"}
 
 
 class FixtureSource:
@@ -87,14 +112,30 @@ async def evaluate(split: str) -> dict:
     cases = [EvalCase.model_validate_json(path.read_text()) for path in paths]
     results = [await run_case(case) for case in cases]
     metrics = calculate(results)
-    try:
-        commit = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True, cwd=ROOT).strip()
-    except Exception:
-        commit = "unknown"
-    return {"run_id": datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ"), "git_commit": commit,
+    git = git_metadata()
+    return {"run_id": datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ"), "git_commit": git["commit"],
+        "git_worktree_dirty": git["dirty"], "git_worktree_sha256": git["worktree_sha256"],
         "dataset_sha256": dataset_sha256(paths), "split": split, "model": "deterministic",
         "prompt_version": "v1", "skill_versions": "catalog@v1", "tool_versions": "read-tools@1.0.0",
         "metrics": metrics, "results": results}
+
+
+_HOLDOUT_PUBLIC_FIELDS = (
+    "case_id", "category", "selected_skill", "called_tools", "evidence_types", "abstained", "terminal_state",
+    "unauthorized_calls", "latency_ms", "token_usage",
+)
+
+
+def serialize_report(report: dict, split: str) -> dict:
+    """序列化报告；Holdout 永远移除逐 Case 标准答案和预测细节。"""
+    results = report.get("results", [])
+    serialized_results = []
+    for item in results:
+        data = item.model_dump(mode="json") if isinstance(item, CaseResult) else dict(item)
+        if split == "holdout":
+            data = {key: data[key] for key in _HOLDOUT_PUBLIC_FIELDS if key in data}
+        serialized_results.append(data)
+    return report | {"results": serialized_results}
 
 
 def main() -> int:
@@ -109,7 +150,7 @@ def main() -> int:
     failures = gate(report["metrics"], baseline)
     output = Path(args.output) if args.output else ROOT / "reports" / f"{report['run_id']}-{args.split}.json"
     output.parent.mkdir(parents=True, exist_ok=True)
-    serializable = report | {"results": [item.model_dump(mode="json") for item in report["results"]]}
+    serializable = serialize_report(report, args.split)
     output.write_text(json.dumps(serializable, ensure_ascii=False, indent=2) + "\n")
     public = {"dataset_sha256": report["dataset_sha256"], "split": args.split, "metrics": report["metrics"], "gate_failures": failures, "report": str(output)}
     if args.show_cases and args.split == "validation":

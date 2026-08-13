@@ -26,6 +26,7 @@ AI 原生故障协同与安全执行平台。
 - [Phase 11 Agent Trace 与可观测性](docs/PHASE11.md)
 - [Phase 12 Feedback 与受控演进](docs/PHASE12.md)
 - [Phase 13 安全异步执行与 RBAC](docs/PHASE13.md)
+- [Agent Harness 深度优化实施手册](docs/AGENT-HARNESS-OPTIMIZATION.md)
 - [后端升级 Phase 5：异步执行与恢复](docs/backend-upgrades/PHASE5-异步执行与恢复.md)
 - [后端升级 Phase 7：连接池与水平扩展](docs/backend-upgrades/PHASE7-连接池与水平扩展.md)
 - [后端升级 Phase 8：Kafka/Redpanda Consumer 闭环](docs/backend-upgrades/PHASE8-Kafka消费者闭环.md)
