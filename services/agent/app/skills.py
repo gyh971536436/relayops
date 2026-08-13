@@ -3,13 +3,13 @@
 from __future__ import annotations
 
 import hashlib
-import json
 import re
 from pathlib import Path
 from typing import Any
 
 from pydantic import BaseModel, Field, model_validator
 
+from .evidence import ledger_from_results
 from .models import Evidence, EvidenceConflict, IncidentContext, SkillSelection
 
 
@@ -89,23 +89,8 @@ class ModelSkillRouter:
 
 
 def aggregate_evidence(results: list[Any]) -> tuple[list[Evidence], list[EvidenceConflict]]:
-    by_hash: dict[str, Evidence] = {}
-    claims: dict[str, list[Evidence]] = {}
-    for result in results:
-        for item in result.evidence + result.counter_evidence:
-            digest = item.content_sha256 or hashlib.sha256(item.content.encode()).hexdigest()
-            item = item.model_copy(update={"content_sha256": digest})
-            by_hash.setdefault(digest, item)
-            claim_key = str(item.attributes.get("claim_key", ""))
-            if claim_key:
-                claims.setdefault(claim_key, []).append(item)
-    conflicts: list[EvidenceConflict] = []
-    for key, items in claims.items():
-        values = sorted({json.dumps(item.attributes.get("claim_value"), sort_keys=True) for item in items})
-        if len(values) > 1:
-            conflicts.append(EvidenceConflict(conflict_key=key, evidence_ids=[item.evidence_id for item in items],
-                values=values, reason="sources report different values for the same claim"))
-    return list(by_hash.values()), conflicts
+    ledger = ledger_from_results(results)
+    return ledger.snapshot(), ledger.conflicts
 
 
 def missing_required(manifest: SkillManifest, evidence: list[Evidence]) -> list[str]:

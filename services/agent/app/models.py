@@ -64,6 +64,12 @@ class Evidence(BaseModel):
     freshness: str = "current"
     source_reliability: str = "fixture"
     content_sha256: str | None = None
+    # 下面字段是 Evidence Ledger 的显式契约；旧工具仍可把它们放在 attributes 中。
+    claim_key: str | None = None
+    claim_value: Any = None
+    raw_reference: str | None = None
+    supports: list[str] = Field(default_factory=list)
+    contradicts: list[str] = Field(default_factory=list)
 
 
 class EvidenceConflict(BaseModel):
@@ -71,6 +77,7 @@ class EvidenceConflict(BaseModel):
     evidence_ids: list[str]
     values: list[str]
     reason: str
+    source_types: list[str] = Field(default_factory=list)
 
 
 class SkillSelection(BaseModel):
@@ -102,6 +109,7 @@ class Diagnosis(BaseModel):
     root_cause_hypothesis: str
     confidence: float = Field(ge=0, le=1)
     evidence_ids: list[str]
+    conflict_ids: list[str] = Field(default_factory=list)
     recommended_action: str
     limitations: list[str] = Field(default_factory=list)
     proposed_tool: str | None = None
@@ -156,6 +164,8 @@ class StageState(BaseModel):
     skill: SkillSelection | None = None
     conflicts: list[EvidenceConflict] = Field(default_factory=list)
     missing_required_evidence: list[str] = Field(default_factory=list)
+    evidence_ledger_version: str = "v1"
+    evidence_ids: list[str] = Field(default_factory=list)
     tool_calls_used: int = 0
     token_usage: int = 0
 

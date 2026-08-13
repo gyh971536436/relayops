@@ -7,10 +7,11 @@ from datetime import datetime, timedelta, timezone
 from typing import Any, TypedDict
 
 from .callbacks import CallbackSink
+from .evidence import EvidenceLedger, ledger_from_results
 from .governance import DeterministicPlanner, GovernedTools, InvocationContext, ToolCall
 from .models import Diagnosis, Evidence, InvestigationResult, RunStatus, StageState, StartRunRequest, StepEvent
 from .reasoner import DeterministicReasoner, Reasoner
-from .skills import DeterministicSkillRouter, SkillCatalog, aggregate_evidence, missing_required
+from .skills import DeterministicSkillRouter, SkillCatalog, missing_required
 from .tools import ToolRegistry, build_governed_tools
 
 
@@ -19,6 +20,9 @@ class GraphState(TypedDict, total=False):
     plan: list[str]
     results: list[InvestigationResult]
     evidence: list[Evidence]
+    evidence_ids: list[str]
+    conflicts: list[dict[str, Any]]
+    evidence_ledger_version: str
     diagnosis: Diagnosis
 
 
@@ -50,7 +54,9 @@ class InvestigationGraph:
                 )
         result: GraphState = {
             "request": request, "plan": state.plan, "results": state.results,
-            "evidence": state.evidence,
+            "evidence": state.evidence, "evidence_ids": state.evidence_ids,
+            "conflicts": [item.model_dump(mode="json") for item in state.conflicts],
+            "evidence_ledger_version": state.evidence_ledger_version,
         }
         if state.diagnosis is not None:
             result["diagnosis"] = state.diagnosis
@@ -95,7 +101,8 @@ class InvestigationGraph:
                 return state.model_copy(update={"results": updates, "tool_calls_used": state.tool_calls_used + invocation.calls_used,
                     "token_usage": state.token_usage + invocation.tokens_used})
             if stage == "AGGREGATE":
-                evidence, conflicts = aggregate_evidence(state.results)
+                ledger = ledger_from_results(state.results)
+                evidence, conflicts = ledger.snapshot(), ledger.conflicts
                 missing = missing_required(manifest, evidence)
                 status = RunStatus.PARTIAL if missing or conflicts else RunStatus.SUCCEEDED
                 await self._emit(request, StepEvent(
@@ -104,11 +111,17 @@ class InvestigationGraph:
                     output={"evidence_ids": [item.evidence_id for item in evidence],
                             "conflicts": [item.model_dump(mode="json") for item in conflicts], "missing_required": missing},
                 ))
-                return state.model_copy(update={"evidence": evidence, "conflicts": conflicts, "missing_required_evidence": missing})
+                return state.model_copy(update={"evidence": evidence, "evidence_ids": [item.evidence_id for item in evidence],
+                    "evidence_ledger_version": ledger.version, "conflicts": conflicts, "missing_required_evidence": missing})
             if stage == "DIAGNOSE":
                 partial = [item.agent for item in state.results if item.status != RunStatus.SUCCEEDED]
                 diagnosis = await self.reasoner.diagnose(request.incident, state.evidence, partial, request)
                 limitations = list(diagnosis.limitations)
+                ledger = EvidenceLedger(state.evidence)
+                invalid_citations = ledger.validate_citations(diagnosis.evidence_ids)
+                if invalid_citations:
+                    raise ValueError("diagnosis cited unknown evidence ids: " + ", ".join(invalid_citations))
+                diagnosis = diagnosis.model_copy(update={"conflict_ids": ledger.conflict_ids()})
                 if state.missing_required_evidence:
                     limitations.append("missing required evidence: " + ", ".join(state.missing_required_evidence))
                 if state.conflicts:

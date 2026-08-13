@@ -1,8 +1,11 @@
 from uuid import uuid4
 
 from app.graph import InvestigationGraph
-from app.models import IncidentContext, RunStatus, StartRunRequest
+import pytest
+
+from app.models import Diagnosis, IncidentContext, RunStatus, StartRunRequest
 from app.repository import MemoryRunRepository
+from app.reasoner import DeterministicReasoner
 from app.runtime import AgentRuntime
 from app.tools import FixtureObservabilitySource, RunbookSearch, ToolRegistry
 
@@ -23,3 +26,29 @@ async def test_hierarchical_graph_produces_cited_diagnosis() -> None:
     assert run.diagnosis.confidence >= 0.9
     assert "deploy:v42" in run.diagnosis.evidence_ids
     assert any(item.startswith("runbook:") for item in run.diagnosis.evidence_ids)
+
+
+async def test_graph_exposes_ledger_ids_and_rejects_unknown_citations() -> None:
+    graph = InvestigationGraph(ToolRegistry(FixtureObservabilitySource(), RunbookSearch()))
+    request = StartRunRequest(incident=IncidentContext(
+        incident_id=uuid4(), room_id=uuid4(), title="order-service errors",
+        severity="SEV1", service_name="order-service", environment="staging",
+    ))
+    state = await graph.run(request)
+    assert state["evidence_ids"] == [item.evidence_id for item in state["evidence"]]
+    assert state["evidence_ledger_version"] == "v1"
+    assert state["conflicts"] == []
+
+    class InvalidCitationReasoner(DeterministicReasoner):
+        async def diagnose(self, incident, evidence, partial_agents, request=None):
+            return Diagnosis(
+                summary="invalid", root_cause_hypothesis="unknown", confidence=0.9,
+                evidence_ids=["not-in-ledger"], recommended_action="none",
+            )
+
+    invalid_graph = InvestigationGraph(
+        ToolRegistry(FixtureObservabilitySource(), RunbookSearch()), InvalidCitationReasoner()
+    )
+    invalid_request = request.model_copy(update={"run_id": uuid4()})
+    with pytest.raises(ValueError, match="unknown evidence ids"):
+        await invalid_graph.run(invalid_request)
