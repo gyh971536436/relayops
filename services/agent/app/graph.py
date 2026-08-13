@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import os
+import time
 from datetime import datetime, timedelta, timezone
 from typing import Any, TypedDict
 
@@ -17,6 +18,7 @@ from .harness import AgentHarness, HarnessError, HarnessErrorClass, HarnessEvent
 from .models import CompressionReport, ContextSnapshot, Diagnosis, Evidence, InvestigationResult, RunStatus, StageState, StartRunRequest, StepEvent
 from .reasoner import DeterministicReasoner, Reasoner
 from .skills import DeterministicSkillRouter, SkillCatalog, missing_required
+from .telemetry import metrics, stable_hash
 from .tools import ToolRegistry, build_governed_tools
 
 
@@ -63,15 +65,20 @@ class InvestigationGraph:
 
     async def run(self, request: StartRunRequest, *, cancel_event: asyncio.Event | None = None) -> GraphState:
         """在请求 Deadline 内执行全部阶段并返回图状态。"""
+        started = time.monotonic()
+        metrics.inc("agent_run_started", "all")
         state = StageState(request=request)
-        async with asyncio.timeout(request.limits.deadline_seconds):
-            for stage in ("PLAN", "INVESTIGATE", "AGGREGATE", "DIAGNOSE"):
-                state = await self.run_stage(
-                    stage, state,
-                    callback_url=request.callback_url or "",
-                    callback_token=request.callback_token or "",
-                    cancel_event=cancel_event,
-                )
+        try:
+            async with asyncio.timeout(request.limits.deadline_seconds):
+                for stage in ("PLAN", "INVESTIGATE", "AGGREGATE", "DIAGNOSE"):
+                    state = await self.run_stage(
+                        stage, state,
+                        callback_url=request.callback_url or "",
+                        callback_token=request.callback_token or "",
+                        cancel_event=cancel_event,
+                    )
+        finally:
+            metrics.observe("run_duration_ms", (time.monotonic() - started) * 1000, "all")
         result: GraphState = {
             "request": request, "plan": state.plan, "results": state.results,
             "evidence": state.evidence, "evidence_ids": state.evidence_ids,
@@ -103,6 +110,8 @@ class InvestigationGraph:
         })
         key = str(request.run_id)
         self._sinks[key] = CallbackSink(request)
+        stage_started = time.monotonic()
+        metrics.inc("agent_stage_started", stage)
         try:
             if cancel_event is not None and cancel_event.is_set():
                 raise asyncio.CancelledError("agent run cancelled")
@@ -143,6 +152,9 @@ class InvestigationGraph:
             if stage == "AGGREGATE":
                 ledger = ledger_from_results(state.results)
                 evidence, conflicts = ledger.snapshot(), ledger.conflicts
+                if conflicts:
+                    metrics.inc("agent_evidence_conflicts", "present")
+                    metrics.observe("evidence_conflict_count", len(conflicts), "aggregate")
                 missing = missing_required(manifest, evidence)
                 status = RunStatus.PARTIAL if missing or conflicts else RunStatus.SUCCEEDED
                 await self._emit(request, StepEvent(
@@ -179,8 +191,16 @@ class InvestigationGraph:
                         "omitted_evidence_ids": shadow_context.omitted_evidence_ids,
                         "overflow": shadow_context.overflow,
                         "overflow_reasons": shadow_context.overflow_reasons,
+                        "trace": {
+                            "trace_id": request.trace_id or str(request.run_id).replace("-", ""),
+                            "span_id": stable_hash({"run_id": str(request.run_id), "event": "context.shadow"})[:16],
+                            "parent_span_id": stable_hash({"run_id": str(request.run_id), "event": "stage.AGGREGATE"})[:16],
+                            "input_sha256": stable_hash([item.evidence_id for item in evidence]),
+                        },
                     },
                 ))
+                metrics.observe("context_tokens", shadow_context.estimated_tokens, "shadow")
+                metrics.observe("context_evidence_items", len(shadow_context.items), "shadow")
                 compressed_context = None
                 compression_report = None
                 try:
@@ -189,8 +209,15 @@ class InvestigationGraph:
                         step_key="context.compression", agent_name="context_builder", step_type="CONTEXT_COMPRESS",
                         status=RunStatus.SUCCEEDED,
                         summary=f"compressed context {compression_report.original_tokens}→{compression_report.compressed_tokens} tokens",
-                        output=compression_report.model_dump(mode="json"),
+                        output=compression_report.model_dump(mode="json") | {"trace": {
+                            "trace_id": request.trace_id or str(request.run_id).replace("-", ""),
+                            "span_id": stable_hash({"run_id": str(request.run_id), "event": "context.compression"})[:16],
+                            "parent_span_id": stable_hash({"run_id": str(request.run_id), "event": "context.shadow"})[:16],
+                            "input_sha256": stable_hash([item.evidence_id for item in shadow_context.items]),
+                        }},
                     ))
+                    metrics.observe("context_tokens", compression_report.compressed_tokens, "compressed")
+                    metrics.observe("context_compression_ratio", compression_report.compression_ratio, "all")
                 except Exception as exc:
                     compression_report = CompressionReport(
                         original_tokens=shadow_context.estimated_tokens,
@@ -209,6 +236,8 @@ class InvestigationGraph:
                         status=RunStatus.PARTIAL, summary="compression failed; using raw Evidence fallback",
                         output=compression_report.model_dump(mode="json"),
                     ))
+                    metrics.inc("agent_context_compression_fallback", "error")
+                    metrics.observe("context_compression_ratio", compression_report.compression_ratio, "fallback")
                 return state.model_copy(update={"evidence": evidence, "evidence_ids": [item.evidence_id for item in evidence],
                     "evidence_ledger_version": ledger.version, "conflicts": conflicts, "missing_required_evidence": missing,
                     "shadow_context": shadow_context, "compressed_context": compressed_context,
@@ -246,6 +275,7 @@ class InvestigationGraph:
                 return state.model_copy(update={"diagnosis": diagnosis})
             raise ValueError(f"unsupported graph stage: {stage}")
         finally:
+            metrics.observe("stage_duration_ms", (time.monotonic() - stage_started) * 1000, stage)
             self._sinks.pop(key, None)
 
     async def _emit(self, request: StartRunRequest, event: StepEvent) -> None:

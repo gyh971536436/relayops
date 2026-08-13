@@ -23,7 +23,7 @@ from .governance import (
     ToolInvocationResult,
     ToolPolicyError,
 )
-from .telemetry import metrics
+from .telemetry import metrics, stable_hash
 
 
 class HarnessErrorClass(StrEnum):
@@ -104,6 +104,10 @@ class HarnessEvent(BaseModel):
     evidence_count: int = Field(default=0, ge=0)
     truncated: bool = False
     retryable: bool = False
+    span_id: str
+    parent_span_id: str
+    input_sha256: str
+    output_sha256: str | None = None
 
 
 BeforeHook = Callable[[HarnessCallContext], Awaitable[None] | None]
@@ -172,6 +176,7 @@ class AgentHarness:
                     call, context, stage, attempt, result.status, started,
                     calls_before, tokens_before, evidence_count=len(result.evidence),
                     truncated=result.truncated,
+                    output_sha256=stable_hash({"status": result.status, "evidence_ids": [item.evidence_id for item in result.evidence]}),
                 )
                 await self._record(event, after_tool_call)
                 return result
@@ -253,10 +258,13 @@ class AgentHarness:
         evidence_count: int = 0,
         truncated: bool = False,
         retryable: bool = False,
+        output_sha256: str | None = None,
     ) -> HarnessEvent:
         sequence = context.sequence_by_tool.get(call.tool_name, 0) or 1
+        invocation_key = AgentHarness._key_from_context(context, call, sequence)
+        parent_span_id = stable_hash({"trace_id": context.trace_id, "stage": stage})[:16]
         return HarnessEvent(
-            invocation_key=AgentHarness._key_from_context(context, call, sequence),
+            invocation_key=invocation_key,
             trace_id=context.trace_id, agent_name=call.agent_name, stage=stage,
             skill_id=context.skill_id, tool_name=call.tool_name, attempt=attempt,
             status=status, error_class=error_class, error_code=error_code,
@@ -264,6 +272,8 @@ class AgentHarness:
             calls_before=calls_before, calls_after=context.calls_used,
             tokens_before=tokens_before, tokens_after=context.tokens_used,
             evidence_count=evidence_count, truncated=truncated, retryable=retryable,
+            span_id=invocation_key[:16], parent_span_id=parent_span_id,
+            input_sha256=stable_hash(call.arguments), output_sha256=output_sha256,
         )
 
     @staticmethod
@@ -279,8 +289,13 @@ class AgentHarness:
 
     async def _record(self, event: HarnessEvent, after_tool_call: AfterHook | None) -> None:
         metrics.inc("harness_tool_call", event.status)
+        metrics.observe("tool_duration_ms", event.duration_ms, event.tool_name)
+        metrics.observe("tool_calls_used", event.calls_after, event.stage)
+        metrics.observe("tool_tokens_used", event.tokens_after, event.stage)
         if event.error_class is not None:
             metrics.inc("harness_tool_error", event.error_class.value)
+            if event.error_class == HarnessErrorClass.BUDGET:
+                metrics.inc("agent_budget_exceeded", event.error_code or "unknown")
         if after_tool_call is not None:
             await _maybe_await(after_tool_call(event))
 

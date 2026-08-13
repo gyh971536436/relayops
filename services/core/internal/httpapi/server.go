@@ -404,9 +404,44 @@ func (s *Server) recordAgentStep(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if created {
-		attributes, _ := json.Marshal(map[string]any{"step_key": input.StepKey, "step_type": input.StepType, "summary": input.Summary})
+		traceAttributes := map[string]any{"step_key": input.StepKey, "step_type": input.StepType, "summary": input.Summary}
+		// Agent Harness 只在 output 中携带稳定哈希和 span 元数据；不把原始 Prompt、参数或日志写入 Trace。
+		var traceMeta struct {
+			TraceID      string `json:"trace_id"`
+			SpanID       string `json:"span_id"`
+			ParentSpanID string `json:"parent_span_id"`
+			InputSHA256  string `json:"input_sha256"`
+			OutputSHA256 string `json:"output_sha256"`
+			Trace        *struct {
+				TraceID      string `json:"trace_id"`
+				SpanID       string `json:"span_id"`
+				ParentSpanID string `json:"parent_span_id"`
+				InputSHA256  string `json:"input_sha256"`
+				OutputSHA256 string `json:"output_sha256"`
+			} `json:"trace,omitempty"`
+		}
+		if err := json.Unmarshal(input.Output, &traceMeta); err == nil && traceMeta.SpanID == "" && traceMeta.Trace != nil {
+			traceMeta.TraceID, traceMeta.SpanID, traceMeta.ParentSpanID = traceMeta.Trace.TraceID, traceMeta.Trace.SpanID, traceMeta.Trace.ParentSpanID
+			traceMeta.InputSHA256, traceMeta.OutputSHA256 = traceMeta.Trace.InputSHA256, traceMeta.Trace.OutputSHA256
+		}
+		if traceMeta.SpanID != "" {
+			traceAttributes["trace"] = map[string]any{
+				"trace_id": traceMeta.TraceID, "span_id": traceMeta.SpanID,
+				"parent_span_id": traceMeta.ParentSpanID, "input_sha256": traceMeta.InputSHA256,
+				"output_sha256": traceMeta.OutputSHA256,
+			}
+		}
+		attributes, _ := json.Marshal(traceAttributes)
 		stage := input.StepType
-		_, traceCreated, _ := s.store.RecordTraceEvent(r.Context(), domain.TraceEventInput{TraceID: strings.ReplaceAll(r.PathValue("runID"), "-", ""), RunID: r.PathValue("runID"), EventKey: "step." + input.StepKey, EventType: "AGENT_STEP", Stage: &stage, AgentName: &input.AgentName, Status: input.Status, Attributes: attributes, OccurredAt: input.OccurredAt})
+		traceID := strings.ReplaceAll(r.PathValue("runID"), "-", "")
+		if traceMeta.TraceID != "" {
+			traceID = traceMeta.TraceID
+		}
+		var contentSHA *string
+		if traceMeta.OutputSHA256 != "" {
+			contentSHA = &traceMeta.OutputSHA256
+		}
+		_, traceCreated, _ := s.store.RecordTraceEvent(r.Context(), domain.TraceEventInput{TraceID: traceID, RunID: r.PathValue("runID"), EventKey: "step." + input.StepKey, EventType: "AGENT_STEP", Stage: &stage, AgentName: &input.AgentName, Status: input.Status, Attributes: attributes, ContentSHA256: contentSHA, OccurredAt: input.OccurredAt})
 		if traceCreated {
 			s.metrics.TraceWrite()
 		}

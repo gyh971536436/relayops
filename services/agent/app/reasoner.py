@@ -11,6 +11,7 @@ from typing import Any, Awaitable, Callable, Protocol
 from openai import AsyncOpenAI
 
 from .models import Diagnosis, Evidence, IncidentContext, SpecialistAnalysis, StartRunRequest
+from .telemetry import metrics
 
 
 class Reasoner(Protocol):
@@ -100,4 +101,12 @@ class OpenAIReasoner:
 
     async def _audit(self,request:StartRunRequest|None,call_key:str,agent:str,input_value:str,output_value:str,response:Any,started:datetime,clock:float)->None:
         if self.audit_sink is None or request is None or request.task_id is None:return
-        usage=getattr(response,"usage",None);await self.audit_sink({"trace_id":request.trace_id,"run_id":str(request.run_id),"call_key":call_key,"stage":call_key.split('.')[0],"agent_name":agent,"model":self.model,"prompt_version":"v1","request_sha256":hashlib.sha256(input_value.encode()).hexdigest(),"response_sha256":hashlib.sha256(output_value.encode()).hexdigest(),"input_tokens":getattr(usage,"input_tokens",0) if usage else 0,"output_tokens":getattr(usage,"output_tokens",0) if usage else 0,"latency_ms":int((time.monotonic()-clock)*1000),"status":"SUCCEEDED","started_at":started.isoformat(),"finished_at":datetime.now(timezone.utc).isoformat()})
+        usage=getattr(response,"usage",None)
+        input_tokens = getattr(usage,"input_tokens",0) if usage else 0
+        output_tokens = getattr(usage,"output_tokens",0) if usage else 0
+        latency_ms = int((time.monotonic()-clock)*1000)
+        metrics.inc("model_call", "SUCCEEDED")
+        metrics.observe("model_duration_ms", latency_ms, call_key.split('.')[0])
+        metrics.observe("model_input_tokens", input_tokens, call_key.split('.')[0])
+        metrics.observe("model_output_tokens", output_tokens, call_key.split('.')[0])
+        await self.audit_sink({"trace_id":request.trace_id,"run_id":str(request.run_id),"call_key":call_key,"stage":call_key.split('.')[0],"agent_name":agent,"model":self.model,"prompt_version":"v1","request_sha256":hashlib.sha256(input_value.encode()).hexdigest(),"response_sha256":hashlib.sha256(output_value.encode()).hexdigest(),"input_tokens":input_tokens,"output_tokens":output_tokens,"latency_ms":latency_ms,"status":"SUCCEEDED","started_at":started.isoformat(),"finished_at":datetime.now(timezone.utc).isoformat()})

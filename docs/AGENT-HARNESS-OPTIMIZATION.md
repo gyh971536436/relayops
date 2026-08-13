@@ -578,6 +578,36 @@ AgentRun
 完成后运行测试，并给出一次完整调查的 trace 树样例。不要新增 Dashboard 前端依赖，先保证后端数据契约稳定。
 ```
 
+### 阶段 6 实际实现（2026-08）
+
+阶段 6 已完成 Agent 到 Core 的可观测性闭环：
+
+```text
+AgentRun(trace_id)
+  └─ Stage(stage duration)
+      └─ Specialist(agent/skill)
+          └─ Harness Tool Call
+              ├─ span_id / parent_span_id
+              ├─ input_sha256 / output_sha256
+              ├─ attempt / error class / policy status
+              └─ calls/tokens before → after
+```
+
+- `services/agent/app/telemetry.py` 新增稳定哈希、递归脱敏和 count/sum/max 指标聚合；Prometheus label 只使用阶段、工具、状态和错误分类等低基数值。
+- Graph 记录 Run、Stage、Context Build、Compression、Evidence Conflict 的耗时/数量；Harness 记录 Tool duration、调用预算和 Token 估算；OpenAI Reasoner 记录 Model duration、输入/输出 Token 和成功次数。
+- `HarnessEvent` 增加 `span_id、parent_span_id、input_sha256、output_sha256`。Core Agent Step 接口会把这些稳定元数据写入 `agent_trace_events.attributes_json` 和 `content_sha256`，不会保存原始 Prompt、工具参数或完整日志。
+- 现有 Core `traceparent` 传播和 `agent_trace_events` 幂等事件键保持兼容；UI 仍可通过原有 Trace/metrics-summary API 查询，不引入新的 Dashboard 依赖。
+
+验证方式：
+
+```bash
+cd services/agent && ../../.venv/bin/pytest -q
+cd services/core && GOCACHE=/tmp/relayops-go-cache go test ./...
+curl http://localhost:8000/metrics
+```
+
+指标示例包括 `relayops_agent_run_duration_ms_*`、`relayops_agent_stage_duration_ms_*`、`relayops_agent_tool_duration_ms_*`、`relayops_agent_context_tokens_*`、`relayops_agent_model_input_tokens_*` 和 `relayops_agent_events_total`。这些指标用于观察成本和延迟，不把 incident_id 作为 label。
+
 ---
 
 ## 阶段 7：可选生产化增强

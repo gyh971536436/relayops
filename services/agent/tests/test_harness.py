@@ -66,6 +66,10 @@ async def test_temporary_error_retries_once_and_records_bounded_trace():
     assert events[0].error_class == HarnessErrorClass.TEMPORARY
     assert events[0].retryable is True
     assert events[-1].calls_after == 2
+    assert len(events[-1].span_id) == 16
+    assert len(events[-1].parent_span_id) == 16
+    assert len(events[-1].input_sha256) == 64
+    assert len(events[-1].output_sha256 or "") == 64
 
 
 async def test_permission_error_is_not_retried():
