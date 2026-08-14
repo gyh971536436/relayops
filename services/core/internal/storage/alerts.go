@@ -26,10 +26,10 @@ func scanAlert(row pgx.Row) (domain.Alert, error) {
 func createAlertIncidentTx(ctx context.Context, tx pgx.Tx, commanderID, tenantID string, input domain.AlertInput) (domain.Incident, []domain.RoomEvent, error) {
 	fingerprint := input.Source + ":" + input.Fingerprint
 	var incident domain.Incident
-	err := tx.QueryRow(ctx, `INSERT INTO incidents(title,severity,service_name,environment,alert_fingerprint,commander_id)
-		VALUES($1,$2,$3,$4,$5,$6)
+	err := tx.QueryRow(ctx, `INSERT INTO incidents(tenant_id,title,severity,service_name,environment,alert_fingerprint,commander_id)
+		VALUES($1,$2,$3,$4,$5,$6,$7)
 		RETURNING id,title,severity,status,service_name,environment,alert_fingerprint,commander_id,version,
-		started_at,resolved_at,created_at,updated_at`, input.Title, input.Severity, input.ServiceName,
+		started_at,resolved_at,created_at,updated_at`, tenantID, input.Title, input.Severity, input.ServiceName,
 		input.Environment, fingerprint, commanderID).Scan(
 		&incident.ID, &incident.Title, &incident.Severity, &incident.Status, &incident.ServiceName,
 		&incident.Environment, &incident.AlertFingerprint, &incident.CommanderID, &incident.Version,
@@ -102,7 +102,7 @@ func ingestAlertTx(ctx context.Context, tx pgx.Tx, commanderID, tenantID string,
 	var existingID, existingStatus, existingIncidentID, incidentStatus, roomID string
 	err := tx.QueryRow(ctx, `SELECT a.id,a.status,a.incident_id,i.status,r.id FROM alerts a
 		JOIN incidents i ON i.id=a.incident_id JOIN rooms r ON r.incident_id=i.id
-		WHERE a.source=$1 AND a.fingerprint=$2 FOR UPDATE OF a`, input.Source, input.Fingerprint).
+		WHERE a.tenant_id=$1 AND a.source=$2 AND a.fingerprint=$3 FOR UPDATE OF a`, tenantID, input.Source, input.Fingerprint).
 		Scan(&existingID, &existingStatus, &existingIncidentID, &incidentStatus, &roomID)
 	found := err == nil
 	if err != nil && err != pgx.ErrNoRows {
@@ -136,17 +136,17 @@ func ingestAlertTx(ctx context.Context, tx pgx.Tx, commanderID, tenantID string,
 
 	changed := createdIncident || existingStatus != input.Status
 	if !found {
-		_, err = tx.Exec(ctx, `INSERT INTO alerts(source,fingerprint,status,service_name,environment,severity,title,
+		_, err = tx.Exec(ctx, `INSERT INTO alerts(tenant_id,source,fingerprint,status,service_name,environment,severity,title,
 			labels_json,annotations_json,raw_payload_json,incident_id,resolved_at)
-			VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,CASE WHEN $3='RESOLVED' THEN now() END)`,
-			input.Source, input.Fingerprint, input.Status, input.ServiceName, input.Environment, input.Severity,
+			VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,CASE WHEN $4='RESOLVED' THEN now() END)`,
+			tenantID, input.Source, input.Fingerprint, input.Status, input.ServiceName, input.Environment, input.Severity,
 			input.Title, labels, annotations, rawPayload, incident.ID)
 	} else {
-		_, err = tx.Exec(ctx, `UPDATE alerts SET status=$3,service_name=$4,environment=$5,severity=$6,title=$7,
-			labels_json=$8,annotations_json=$9,raw_payload_json=$10,incident_id=$11,
-			first_seen_at=CASE WHEN incident_id<>$11 THEN now() ELSE first_seen_at END,
-			last_seen_at=now(),resolved_at=CASE WHEN $3='RESOLVED' THEN now() ELSE NULL END,updated_at=now()
-			WHERE source=$1 AND fingerprint=$2`, input.Source, input.Fingerprint, input.Status, input.ServiceName,
+		_, err = tx.Exec(ctx, `UPDATE alerts SET status=$4,service_name=$5,environment=$6,severity=$7,title=$8,
+			labels_json=$9,annotations_json=$10,raw_payload_json=$11,incident_id=$12,
+			first_seen_at=CASE WHEN incident_id<>$12 THEN now() ELSE first_seen_at END,
+			last_seen_at=now(),resolved_at=CASE WHEN $4='RESOLVED' THEN now() ELSE NULL END,updated_at=now()
+			WHERE tenant_id=$1 AND source=$2 AND fingerprint=$3`, tenantID, input.Source, input.Fingerprint, input.Status, input.ServiceName,
 			input.Environment, input.Severity, input.Title, labels, annotations, rawPayload, incident.ID)
 	}
 	if err != nil {
@@ -172,7 +172,7 @@ func ingestAlertTx(ctx context.Context, tx pgx.Tx, commanderID, tenantID string,
 		incident.LastSeq = event.RoomSeq
 	}
 
-	alert, err := scanAlert(tx.QueryRow(ctx, `SELECT `+alertColumns+` FROM alerts a WHERE a.source=$1 AND a.fingerprint=$2`, input.Source, input.Fingerprint))
+	alert, err := scanAlert(tx.QueryRow(ctx, `SELECT `+alertColumns+` FROM alerts a WHERE a.tenant_id=$1 AND a.source=$2 AND a.fingerprint=$3`, tenantID, input.Source, input.Fingerprint))
 	if err != nil {
 		return domain.AlertIngestResult{}, translate(err)
 	}

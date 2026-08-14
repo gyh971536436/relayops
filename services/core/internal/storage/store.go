@@ -139,7 +139,8 @@ func (s *Store) EnsureDemoUser(ctx context.Context, email, password string) erro
 		return err
 	}
 	_, err = s.pool.Exec(ctx, `INSERT INTO users(email, display_name, password_hash,system_role)
-		VALUES(lower($1), 'Lin Chen', $2,'ADMIN') ON CONFLICT(email) DO UPDATE SET system_role='ADMIN'`, email, string(hash))
+		VALUES(lower($1), 'Lin Chen', $2,'ADMIN') ON CONFLICT(email) DO UPDATE
+		SET system_role='ADMIN',password_hash=EXCLUDED.password_hash`, email, string(hash))
 	return err
 }
 

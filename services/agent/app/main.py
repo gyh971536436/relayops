@@ -4,10 +4,12 @@ from __future__ import annotations
 
 import os
 import asyncio
+import secrets
 from contextlib import asynccontextmanager
+from urllib.parse import urlparse
 from uuid import UUID
 
-from fastapi import BackgroundTasks, FastAPI, HTTPException, Query, status
+from fastapi import BackgroundTasks, Depends, FastAPI, Header, HTTPException, Query, status
 
 from .graph import InvestigationGraph
 from .core_client import CoreClient
@@ -65,20 +67,40 @@ def create_app(*, runtime: AgentRuntime | None = None, worker: AgentWorker | Non
                 max_rounds=max(1, int(os.getenv("AGENT_MAX_INVESTIGATION_ROUNDS", "3"))),
             )
         worker = AgentWorker(core, DurableStageRunner(graph, verifier, core, dynamic))
+    expected_internal_token = os.getenv("AGENT_INTERNAL_TOKEN", "local-agent-callback-secret")
+    callback_base = os.getenv("CORE_INTERNAL_BASE_URL", "http://localhost:8080")
+
+    def require_internal_token(x_relayops_internal_token: str | None = Header(default=None)) -> None:
+        if not x_relayops_internal_token or not secrets.compare_digest(x_relayops_internal_token, expected_internal_token):
+            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="invalid internal token")
+
+    def validate_callback(url: str | None) -> None:
+        if not url:
+            return
+        target, allowed = urlparse(url), urlparse(callback_base)
+        try:
+            same_origin = (target.scheme, target.hostname, target.port) == (allowed.scheme, allowed.hostname, allowed.port)
+        except ValueError:
+            same_origin = False
+        if target.scheme not in {"http", "https"} or not same_origin or not target.path.startswith("/internal/v1/"):
+            raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="callback_url must target the configured Core internal API")
 
     @asynccontextmanager
     async def lifespan(_: FastAPI):
         worker_task: asyncio.Task[None] | None = None
         if worker is not None:
             worker_task = asyncio.create_task(worker.run_forever(), name="relayops-agent-worker")
+            app.state.worker_task = worker_task
         try:
             yield
         finally:
             if worker_task is not None:
                 worker_task.cancel()
                 await asyncio.gather(worker_task, return_exceptions=True)
+                app.state.worker_task = None
             if worker is not None:
                 await worker.close()
+            await runtime.close()
             close_source = getattr(source, "close", None)
             if close_source is not None:
                 await close_source()
@@ -87,30 +109,40 @@ def create_app(*, runtime: AgentRuntime | None = None, worker: AgentWorker | Non
     app.state.runtime = runtime
     app.state.verifier = verifier
     app.state.worker = worker
+    app.state.worker_task = None
 
     @app.get("/health/live")
     async def live() -> dict[str, str]:
         return {"status": "ok"}
 
+    @app.get("/health/ready")
+    async def ready() -> dict[str, str]:
+        task = app.state.worker_task
+        if worker is not None and (task is None or task.done()):
+            raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="agent worker is not running")
+        return {"status": "ready"}
+
     @app.get("/metrics", response_class=PlainTextResponse)
     async def prometheus_metrics() -> str:
         return metrics.prometheus()
 
-    @app.post("/api/v1/runs", response_model=RunView, status_code=status.HTTP_202_ACCEPTED)
+    @app.post("/api/v1/runs", response_model=RunView, status_code=status.HTTP_202_ACCEPTED, dependencies=[Depends(require_internal_token)])
     async def start_run(request: StartRunRequest, wait: bool = Query(default=False)) -> RunView:
+        validate_callback(request.callback_url)
         if wait:
             return await app.state.runtime.execute_and_wait(request)
         return await app.state.runtime.start(request)
 
-    @app.get("/api/v1/runs/{run_id}", response_model=RunView)
+    @app.get("/api/v1/runs/{run_id}", response_model=RunView, dependencies=[Depends(require_internal_token)])
     async def get_run(run_id: UUID) -> RunView:
         run = await app.state.runtime.get(run_id)
         if run is None:
             raise HTTPException(status_code=404, detail="run not found")
         return run
 
-    @app.post("/api/v1/verifications", status_code=status.HTTP_202_ACCEPTED)
+    @app.post("/api/v1/verifications", status_code=status.HTTP_202_ACCEPTED, dependencies=[Depends(require_internal_token)])
     async def start_verification(request: StartVerificationRequest, background: BackgroundTasks) -> dict[str, str]:
+        validate_callback(request.callback_url)
         background.add_task(app.state.verifier.verify, request)
         return {"status": "accepted", "tool_call_id": str(request.tool_call_id)}
 

@@ -32,6 +32,8 @@ AI 原生故障协同与安全执行平台。
 - [告警风暴升级 Phase 2：分组、抑制与 Incident 关联](docs/ALERT-STORM-PHASE2.md)
 - [告警风暴升级 Phase 3：公平调度、Fencing 与过载保护](docs/ALERT-STORM-PHASE3.md)
 - [告警风暴升级 Phase 4：LangGraph 动态调查与 Shadow 验证](docs/ALERT-STORM-PHASE4.md)
+- [告警风暴升级 Phase 5：团队路由与集群实时协作](docs/ALERT-STORM-PHASE5.md)
+- [本地运行、测试与故障排查](docs/RUN-AND-TEST.md)
 - [后端升级 Phase 5：异步执行与恢复](docs/backend-upgrades/PHASE5-异步执行与恢复.md)
 - [后端升级 Phase 7：连接池与水平扩展](docs/backend-upgrades/PHASE7-连接池与水平扩展.md)
 - [后端升级 Phase 8：Kafka/Redpanda Consumer 闭环](docs/backend-upgrades/PHASE8-Kafka消费者闭环.md)
@@ -43,10 +45,13 @@ AI 原生故障协同与安全执行平台。
 
 ```bash
 cp .env.example .env
-docker compose up --build
+docker compose up -d --build
+docker compose ps
 ```
 
 访问 `http://localhost:3000`，使用 `demo@relayops.local / relayops-demo` 登录。详细验收见上方文档。
+
+没有 Docker 也可以先运行 `make test` 完成代码级验收；完整消息队列、数据库和多实例演示需要 Docker/Podman，具体见[运行与测试指南](docs/RUN-AND-TEST.md)。
 
 ## 目录规划
 

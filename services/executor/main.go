@@ -38,6 +38,7 @@ type server struct {
 	token, demoURL, demoToken string
 	http                      *http.Client
 	mu                        sync.Mutex
+	keyLocks                  sync.Map
 	results                   map[string]storedResult
 	stateFile                 string
 }
@@ -95,11 +96,13 @@ func (s *server) execute(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	requestHash := hashRequest(input)
-	// 按幂等键串行化请求。生产版本应使用 Redis/数据库，因为进程内存只能保护单个副本；
-	// demo-order 负责提供演示环境中的最终副作用保护。
+	// 同一幂等键仍串行，互不相关的执行可以并发访问下游；全局锁只保护账本快照。
+	keyLock := s.lockForKey(input.IdempotencyKey)
+	keyLock.Lock()
+	defer keyLock.Unlock()
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	if existing, ok := s.results[input.IdempotencyKey]; ok {
+		s.mu.Unlock()
 		if existing.RequestSHA256 != requestHash {
 			writeJSON(w, http.StatusConflict, map[string]string{"error": "idempotency key reused with different request"})
 			return
@@ -109,6 +112,7 @@ func (s *server) execute(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 200, map[string]any{"data": result})
 		return
 	}
+	s.mu.Unlock()
 	request, _ := http.NewRequestWithContext(r.Context(), http.MethodPost, s.demoURL+"/internal/v1/rollback", bytes.NewReader(input.Arguments))
 	request.Header.Set("Content-Type", "application/json")
 	request.Header.Set("Idempotency-Key", input.IdempotencyKey)
@@ -129,12 +133,20 @@ func (s *server) execute(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	result := executeResult{ExecutionID: input.ToolCallID, Status: "SUCCEEDED", Output: body}
+	s.mu.Lock()
 	s.results[input.IdempotencyKey] = storedResult{RequestSHA256: requestHash, Result: result}
 	if err = s.persist(); err != nil {
+		s.mu.Unlock()
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "persist execution result"})
 		return
 	}
+	s.mu.Unlock()
 	writeJSON(w, 200, map[string]any{"data": result})
+}
+
+func (s *server) lockForKey(key string) *sync.Mutex {
+	value, _ := s.keyLocks.LoadOrStore(key, &sync.Mutex{})
+	return value.(*sync.Mutex)
 }
 
 func (s *server) lookup(w http.ResponseWriter, r *http.Request) {

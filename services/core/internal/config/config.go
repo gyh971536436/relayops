@@ -279,6 +279,10 @@ func Load() (Config, error) {
 		cfg.AgentGlobalQueue < cfg.AgentGlobalActive || cfg.AgentTenantQueue < cfg.AgentTenantActive || cfg.AgentPriorityAging <= 0 {
 		return Config{}, fmt.Errorf("invalid agent scheduler bounds")
 	}
+	// Executor HTTP 最长等待 8 秒；Lease 必须留出提交结果的余量，避免调用尚未返回就被其他 Worker 重领。
+	if cfg.ExecutionLease < 15*time.Second {
+		return Config{}, fmt.Errorf("EXECUTION_LEASE must be at least 15s")
+	}
 	return cfg, nil
 }
 

@@ -51,8 +51,8 @@ func (s *Store) AppendMessage(ctx context.Context, userID, roomID string, input 
 	}
 	defer tx.Rollback(ctx)
 	var lastSeq int64
-	if err = tx.QueryRow(ctx, `SELECT r.last_seq FROM rooms r JOIN room_members rm ON rm.room_id=r.id
-		WHERE r.id=$1 AND rm.user_id=$2 FOR UPDATE OF r`, roomID, userID).Scan(&lastSeq); err != nil {
+	if err = tx.QueryRow(ctx, `SELECT r.last_seq FROM rooms r JOIN incident_participants p ON p.incident_id=r.incident_id
+		WHERE r.id=$1 AND p.user_id=$2 AND p.role IN('COMMANDER','RESPONDER') FOR UPDATE OF r`, roomID, userID).Scan(&lastSeq); err != nil {
 		return domain.RoomEvent{}, false, translate(err)
 	}
 	var existing domain.RoomEvent

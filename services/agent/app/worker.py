@@ -66,17 +66,23 @@ class AgentWorker:
         heartbeat = asyncio.create_task(
             self._heartbeat_loop(str(lease.task.task_id), lease.task.fencing_token)
         )
-        done, _ = await asyncio.wait({execution, heartbeat}, return_when=asyncio.FIRST_COMPLETED)
-        if execution in done:
-            heartbeat.cancel()
+        try:
+            done, _ = await asyncio.wait({execution, heartbeat}, return_when=asyncio.FIRST_COMPLETED)
+            if execution in done:
+                heartbeat.cancel()
+                with suppress(asyncio.CancelledError):
+                    await heartbeat
+                await execution
+                return
+            execution.cancel()
             with suppress(asyncio.CancelledError):
-                await heartbeat
-            await execution
-            return
-        execution.cancel()
-        with suppress(asyncio.CancelledError):
-            await execution
-        await heartbeat
+                await execution
+            await heartbeat
+        finally:
+            for task in (execution, heartbeat):
+                if not task.done():
+                    task.cancel()
+            await asyncio.gather(execution, heartbeat, return_exceptions=True)
 
     async def _heartbeat_loop(self, task_id: str, fencing_token: int) -> None:
         """持续续租当前任务，直到执行完成或协程被取消。"""
@@ -90,8 +96,14 @@ class AgentWorker:
         while not self._stopping.is_set():
             try:
                 worked = await self.run_once()
+            except asyncio.CancelledError:
+                raise
             except httpx.HTTPError as exc:
                 logger.warning("agent worker cannot reach core", extra={"error": str(exc)})
+                worked = False
+            except Exception as exc:
+                logger.exception("agent worker iteration failed", extra={"error": str(exc)})
+                metrics.inc("worker_iteration_failed", type(exc).__name__)
                 worked = False
             if not worked:
                 try:

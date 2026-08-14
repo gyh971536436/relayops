@@ -20,8 +20,8 @@ func (s *Store) CreateIncident(ctx context.Context, commanderID string, input do
 	defer tx.Rollback(ctx)
 
 	var incident domain.Incident
-	err = tx.QueryRow(ctx, `INSERT INTO incidents(title,severity,service_name,environment,alert_fingerprint,commander_id)
-		VALUES($1,$2,$3,$4,$5,$6)
+	err = tx.QueryRow(ctx, `INSERT INTO incidents(tenant_id,title,severity,service_name,environment,alert_fingerprint,commander_id)
+		VALUES('default',$1,$2,$3,$4,$5,$6)
 		RETURNING id,title,severity,status,service_name,environment,alert_fingerprint,commander_id,version,started_at,resolved_at,created_at,updated_at`,
 		input.Title, input.Severity, input.ServiceName, input.Environment, input.AlertFingerprint, commanderID).
 		Scan(&incident.ID, &incident.Title, &incident.Severity, &incident.Status, &incident.ServiceName, &incident.Environment,
@@ -92,7 +92,8 @@ func (s *Store) TransitionIncident(ctx context.Context, userID, incidentID, targ
 	var current, roomID string
 	var version int64
 	err = tx.QueryRow(ctx, `SELECT i.status,i.version,r.id FROM incidents i JOIN rooms r ON r.incident_id=i.id
-		JOIN room_members rm ON rm.room_id=r.id WHERE i.id=$1 AND rm.user_id=$2 FOR UPDATE OF i`, incidentID, userID).Scan(&current, &version, &roomID)
+		JOIN incident_participants p ON p.incident_id=i.id WHERE i.id=$1 AND p.user_id=$2
+		AND p.role IN('COMMANDER','RESPONDER') FOR UPDATE OF i`, incidentID, userID).Scan(&current, &version, &roomID)
 	if err != nil {
 		return domain.Incident{}, domain.RoomEvent{}, translate(err)
 	}

@@ -166,7 +166,7 @@ func (s *Store) CompleteExecutionTask(ctx context.Context, worker, taskID string
 				input, _ := json.Marshal(map[string]any{"run_id": runID, "trace_id": traceID, "tool_call_id": toolID, "incident": map[string]any{"incident_id": incidentID, "room_id": roomID, "title": title, "severity": severity, "service_name": service, "environment": environment}})
 				_, err = tx.Exec(ctx, `INSERT INTO agent_tasks(
 					agent_run_id,tenant_id,incident_id,severity,priority,task_type,input_json,max_attempts,deadline_at)
-				SELECT $1,COALESCE((SELECT tenant_id FROM alert_groups WHERE incident_id=i.id ORDER BY created_at LIMIT 1),'default'),
+				SELECT $1,COALESCE((SELECT tenant_id FROM incident_assignments WHERE incident_id=i.id),'default'),
 					i.id,i.severity,10,'VERIFICATION',$2,3,now()+interval '30 seconds'
 				FROM agent_runs ar JOIN incidents i ON i.id=ar.incident_id WHERE ar.id=$1 ON CONFLICT DO NOTHING`, runID, input)
 			}

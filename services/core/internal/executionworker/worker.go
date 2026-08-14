@@ -34,7 +34,7 @@ func RunWithOptions(ctx context.Context, store *storage.Store, client *executorc
 	if options.PollInterval < 100*time.Millisecond {
 		options.PollInterval = 500 * time.Millisecond
 	}
-	if options.Lease < 5*time.Second {
+	if options.Lease < 15*time.Second {
 		options.Lease = 30 * time.Second
 	}
 	if options.BatchSize < 1 || options.BatchSize > 100 {

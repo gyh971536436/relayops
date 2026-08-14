@@ -152,3 +152,23 @@ async def test_lost_heartbeat_cancels_inflight_execution() -> None:
     with pytest.raises(RuntimeError, match="lease lost"):
         await worker._execute_with_lease(AgentTaskLease(task=task()))
     assert cancelled is True
+
+
+async def test_parent_cancellation_reaps_execution_and_heartbeat() -> None:
+    cancelled = asyncio.Event()
+
+    class SlowRunner:
+        async def execute(self, lease: AgentTaskLease, worker_id: str) -> None:
+            try:
+                await asyncio.sleep(10)
+            finally:
+                cancelled.set()
+
+    core = FakeCore()
+    worker = AgentWorker(core, SlowRunner(), worker_id="worker-1")  # type: ignore[arg-type]
+    parent = asyncio.create_task(worker._execute_with_lease(AgentTaskLease(task=task())))
+    await asyncio.sleep(0)
+    parent.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await parent
+    assert cancelled.is_set()

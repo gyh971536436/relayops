@@ -6,6 +6,7 @@ import (
 	"crypto/subtle"
 	"encoding/json"
 	"errors"
+	"io"
 	"log/slog"
 	"net/http"
 	"strconv"
@@ -359,6 +360,10 @@ func (s *Server) startAgentRun(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) cancelAgentRun(w http.ResponseWriter, r *http.Request) {
+	if !canRespond(currentUser(r).SystemRole) {
+		writeError(w, domain.ErrForbidden, "responder role required")
+		return
+	}
 	event, err := s.store.CancelAgentRun(r.Context(), currentUser(r).ID, r.PathValue("runID"))
 	if err != nil {
 		writeError(w, err, "cannot cancel agent run")
@@ -910,6 +915,10 @@ func decodeJSON(w http.ResponseWriter, r *http.Request, target any) bool {
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(target); err != nil {
 		writeError(w, domain.ErrInvalid, "invalid JSON body")
+		return false
+	}
+	if err := decoder.Decode(&struct{}{}); err != io.EOF {
+		writeError(w, domain.ErrInvalid, "JSON body must contain exactly one value")
 		return false
 	}
 	return true

@@ -1,3 +1,4 @@
+import asyncio
 from uuid import uuid4
 
 from app.graph import InvestigationGraph
@@ -27,6 +28,34 @@ async def test_hierarchical_graph_produces_cited_diagnosis() -> None:
     assert run.diagnosis.confidence >= 0.9
     assert "deploy:v42" in run.diagnosis.evidence_ids
     assert any(item.startswith("runbook:") for item in run.diagnosis.evidence_ids)
+
+
+async def test_same_run_id_is_executed_only_once() -> None:
+    release = asyncio.Event()
+
+    class CountingGraph:
+        calls = 0
+
+        async def run(self, request):
+            self.calls += 1
+            await release.wait()
+            return {"results": [], "diagnosis": Diagnosis(
+                summary="done", root_cause_hypothesis="fixture", confidence=1,
+                evidence_ids=[], recommended_action="none",
+            )}
+
+    graph = CountingGraph()
+    runtime = AgentRuntime(graph, MemoryRunRepository())  # type: ignore[arg-type]
+    request = StartRunRequest(incident=IncidentContext(
+        incident_id=uuid4(), room_id=uuid4(), title="deduplicate run",
+        severity="SEV3", service_name="order-service", environment="staging",
+    ))
+    first = asyncio.create_task(runtime.execute_and_wait(request))
+    second = asyncio.create_task(runtime.execute_and_wait(request))
+    await asyncio.sleep(0)
+    release.set()
+    await asyncio.gather(first, second)
+    assert graph.calls == 1
 
 
 async def test_graph_exposes_ledger_ids_and_rejects_unknown_citations() -> None:

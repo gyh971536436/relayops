@@ -69,7 +69,15 @@ class DurableStageRunner:
             state = StageState(request=request)
             completed_stage = None
         else:
+            if lease.checkpoint.graph_version != GRAPH_VERSION:
+                raise ValueError(
+                    f"checkpoint graph version {lease.checkpoint.graph_version!r} is incompatible with {GRAPH_VERSION!r}"
+                )
             state = StageState.model_validate(lease.checkpoint.state)
+            if lease.checkpoint.skill_id:
+                manifest = self.graph.catalog.get(lease.checkpoint.skill_id)
+                if lease.checkpoint.skill_version != manifest.version or lease.checkpoint.manifest_sha256 != manifest.manifest_sha256:
+                    raise ValueError("checkpoint skill manifest is incompatible with the active catalog")
             # Checkpoint 中的 token 属于旧 Lease；恢复时必须覆盖为本次 Claim 的 fencing token。
             state = state.model_copy(update={"request": request})
             completed_stage = lease.checkpoint.stage

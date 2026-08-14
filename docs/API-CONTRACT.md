@@ -82,7 +82,7 @@ Agent 进展同时转换为 `agent.run.started / agent.step.completed / agent.ru
 - `POST /internal/v1/executions`：Core 到白名单 Executor 的内部接口。
 - `GET /internal/v1/executions/{idempotencyKey}`：查询 Executor 或目标服务的幂等执行记录，仅用于 UNKNOWN_OUTCOME 对账。
 - `POST /internal/v1/rollback`：Executor 到 demo-order 的幂等回滚接口。
-- `POST /api/v1/verifications`：Agent 服务保留的直接验证兼容接口；生产主链路由 Core 创建持久 Verification AgentTask。
+- `POST /api/v1/verifications`：Agent 服务保留的直接验证兼容接口；生产主链路由 Core 创建持久 Verification AgentTask。兼容接口与 `/api/v1/runs*` 都要求 `X-RelayOps-Internal-Token`，且回调地址只能指向配置的 Core `/internal/v1/*`，防止 SSRF 和无限匿名任务。
 
 新增 RoomEvent：`tool.call.proposed / approval.requested / approval.decided / execution.requested / execution.completed / execution.unknown / execution.retry_scheduled / execution.dead / agent.verification.completed`。
 

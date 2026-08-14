@@ -289,7 +289,8 @@ func (s *Store) CancelAgentRun(ctx context.Context, userID, runID string) (domai
 	defer tx.Rollback(ctx)
 	var roomID, status string
 	if err = tx.QueryRow(ctx, `SELECT r.id,ar.status FROM agent_runs ar JOIN rooms r ON r.incident_id=ar.incident_id
-		JOIN room_members rm ON rm.room_id=r.id WHERE ar.id=$1 AND rm.user_id=$2 FOR UPDATE OF ar`, runID, userID).
+		JOIN incident_participants p ON p.incident_id=ar.incident_id WHERE ar.id=$1 AND p.user_id=$2
+		AND p.role IN('COMMANDER','RESPONDER') FOR UPDATE OF ar`, runID, userID).
 		Scan(&roomID, &status); err != nil {
 		return domain.RoomEvent{}, translate(err)
 	}

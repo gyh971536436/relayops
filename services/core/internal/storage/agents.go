@@ -24,8 +24,8 @@ func (s *Store) CreateAgentRun(ctx context.Context, userID, incidentID string, d
 	var incident domain.Incident
 	err = tx.QueryRow(ctx, `SELECT i.id,r.id,i.title,i.severity,i.status,i.service_name,i.environment,
 		i.alert_fingerprint,i.commander_id,i.version,r.last_seq,i.started_at,i.resolved_at,i.created_at,i.updated_at
-		FROM incidents i JOIN rooms r ON r.incident_id=i.id JOIN room_members rm ON rm.room_id=r.id
-		WHERE i.id=$1 AND rm.user_id=$2 FOR UPDATE OF i`, incidentID, userID).Scan(
+		FROM incidents i JOIN rooms r ON r.incident_id=i.id JOIN incident_participants p ON p.incident_id=i.id
+		WHERE i.id=$1 AND p.user_id=$2 AND p.role IN('COMMANDER','RESPONDER') FOR UPDATE OF i`, incidentID, userID).Scan(
 		&incident.ID, &incident.RoomID, &incident.Title, &incident.Severity, &incident.Status, &incident.ServiceName, &incident.Environment,
 		&incident.AlertFingerprint, &incident.CommanderID, &incident.Version, &incident.LastSeq, &incident.StartedAt, &incident.ResolvedAt, &incident.CreatedAt, &incident.UpdatedAt)
 	if err != nil {
@@ -35,7 +35,7 @@ func (s *Store) CreateAgentRun(ctx context.Context, userID, incidentID string, d
 		return domain.AgentRun{}, domain.Incident{}, domain.RoomEvent{}, domain.ErrConflict
 	}
 	tenantID := "default"
-	_ = tx.QueryRow(ctx, `SELECT tenant_id FROM alert_groups WHERE incident_id=$1 ORDER BY created_at LIMIT 1`, incident.ID).Scan(&tenantID)
+	_ = tx.QueryRow(ctx, `SELECT tenant_id FROM incident_assignments WHERE incident_id=$1`, incident.ID).Scan(&tenantID)
 	policy := scheduler.Normalize(scheduler.Policy{
 		GlobalActive: s.agentScheduler.GlobalActive, TenantActive: s.agentScheduler.TenantActive,
 		GlobalQueue: s.agentScheduler.GlobalQueue, TenantQueue: s.agentScheduler.TenantQueue,

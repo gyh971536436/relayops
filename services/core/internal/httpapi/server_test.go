@@ -1,6 +1,8 @@
 package httpapi
 
 import (
+	"bytes"
+	"net/http/httptest"
 	"testing"
 
 	"github.com/relayops/relayops/services/core/internal/domain"
@@ -26,6 +28,20 @@ func TestValidToken(t *testing.T) {
 				t.Fatalf("validToken() = %v, want %v", got, tt.want)
 			}
 		})
+	}
+}
+
+func TestDecodeJSONRejectsTrailingValue(t *testing.T) {
+	request := httptest.NewRequest("POST", "/", bytes.NewBufferString(`{"value":1} {"value":2}`))
+	recorder := httptest.NewRecorder()
+	var input struct {
+		Value int `json:"value"`
+	}
+	if decodeJSON(recorder, request, &input) {
+		t.Fatal("尾随的第二段 JSON 必须被拒绝")
+	}
+	if recorder.Code != 400 {
+		t.Fatalf("status=%d", recorder.Code)
 	}
 }
 
