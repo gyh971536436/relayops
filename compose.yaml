@@ -274,6 +274,9 @@ services:
       AGENT_TOOL_CIRCUIT_RECOVERY: ${AGENT_TOOL_CIRCUIT_RECOVERY:-5}
       AGENT_TOOL_CACHE_TTL: ${AGENT_TOOL_CACHE_TTL:-2}
       AGENT_TOOL_CACHE_ENTRIES: ${AGENT_TOOL_CACHE_ENTRIES:-1024}
+      AGENT_DYNAMIC_GRAPH_MODE: ${AGENT_DYNAMIC_GRAPH_MODE:-shadow}
+      AGENT_MAX_INVESTIGATION_ROUNDS: ${AGENT_MAX_INVESTIGATION_ROUNDS:-3}
+      LANGGRAPH_CHECKPOINT_DB: /data/langgraph.sqlite3
       MCP_OBSERVABILITY_URL: http://mcp-observability:8100/mcp
       MCP_ALLOWED_SERVERS: observability
       MCP_INTERNAL_TOKEN: ${MCP_INTERNAL_TOKEN:-local-mcp-secret}
@@ -288,6 +291,8 @@ services:
         condition: service_healthy
       mcp-observability:
         condition: service_started
+    volumes:
+      - agent-data:/data
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health/live')"]
       interval: 5s
@@ -337,3 +342,4 @@ volumes:
   postgres-data:
   redis-data:
   executor-data:
+  agent-data:

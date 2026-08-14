@@ -105,4 +105,7 @@ class AgentWorker:
 
     async def close(self) -> None:
         await self.stop()
+        close_runner = getattr(self.runner, "close", None)
+        if close_runner is not None:
+            await close_runner()
         await self.core.close()

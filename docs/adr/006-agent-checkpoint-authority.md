@@ -2,7 +2,7 @@
 
 ## 状态
 
-已接受。当前 Agent 主流程仍是自研 `GraphState + asyncio`；LangGraph 动态图属于升级阶段 4。
+已接受并于告警风暴升级阶段 4 落地。旧图仍产生正式结果，LangGraph 先以 Shadow 模式运行。
 
 ## 背景
 
@@ -24,6 +24,8 @@ RelayOps 已使用 Core/PostgreSQL 持久化 AgentRun、AgentTask、Lease 和阶
 - Specialist 子图的可恢复进度；
 - Interrupt 所需的内部状态；
 - 使用稳定 `thread_id=agent_run_id` 恢复同一次调查。
+
+当前 Shadow 实现使用 WAL 模式 SQLite Saver，并通过独立 `graph_artifacts` 表隔离 Evidence/Context 与轻量控制状态。容器将数据库挂载到 `/data`，进程重启后可恢复。SQLite 不拥有业务事实；多 Agent 实例正式切换前必须替换为共享 PostgreSQL Saver 或按稳定分片保证同一 thread 只落到同一持久卷。
 
 ### Evidence 与 Context 负责
 

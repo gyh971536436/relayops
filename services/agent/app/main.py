@@ -21,6 +21,8 @@ from .verification import RecoveryVerifier
 from .stage_runner import DurableStageRunner
 from .worker import AgentWorker
 from .telemetry import metrics
+from .dynamic_graph import DynamicInvestigationGraph
+from .langgraph_checkpoint import SQLiteCheckpointSaver
 from fastapi.responses import PlainTextResponse
 
 
@@ -53,7 +55,16 @@ def create_app(*, runtime: AgentRuntime | None = None, worker: AgentWorker | Non
         graph.tools.audit_sink = core.record_tool_invocation
         if isinstance(reasoner, OpenAIReasoner):
             reasoner.audit_sink = core.record_model_call
-        worker = AgentWorker(core, DurableStageRunner(graph, verifier, core))
+        dynamic_mode = os.getenv("AGENT_DYNAMIC_GRAPH_MODE", "off").lower()
+        dynamic = None
+        if dynamic_mode == "shadow":
+            saver = SQLiteCheckpointSaver(os.getenv("LANGGRAPH_CHECKPOINT_DB", "/tmp/relayops-langgraph.sqlite3"))
+            dynamic = DynamicInvestigationGraph(
+                graph,
+                saver,
+                max_rounds=max(1, int(os.getenv("AGENT_MAX_INVESTIGATION_ROUNDS", "3"))),
+            )
+        worker = AgentWorker(core, DurableStageRunner(graph, verifier, core, dynamic))
 
     @asynccontextmanager
     async def lifespan(_: FastAPI):

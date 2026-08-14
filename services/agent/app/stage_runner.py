@@ -3,15 +3,18 @@
 from __future__ import annotations
 
 import asyncio
+import os
 from datetime import datetime, timezone
 
 from .core_client import CoreClient
 from .graph import InvestigationGraph
+from .dynamic_graph import DynamicInvestigationGraph, compare_shadow
 from .models import AgentTaskLease, StageState, StartRunRequest, StartVerificationRequest
 from .verification import RecoveryVerifier
+from .telemetry import metrics
 
 
-GRAPH_VERSION = "phase6-v1"
+GRAPH_VERSION = "durable-v2-dynamic-shadow-v1"
 INVESTIGATION_STAGES = ("PLAN", "INVESTIGATE", "AGGREGATE", "DIAGNOSE", "COMPLETE")
 
 
@@ -20,10 +23,20 @@ class DeadlineExceeded(RuntimeError):
 
 
 class DurableStageRunner:
-    def __init__(self, graph: InvestigationGraph, verifier: RecoveryVerifier, core: CoreClient) -> None:
+    def __init__(
+        self,
+        graph: InvestigationGraph,
+        verifier: RecoveryVerifier,
+        core: CoreClient,
+        dynamic: DynamicInvestigationGraph | None = None,
+    ) -> None:
         self.graph = graph
         self.verifier = verifier
         self.core = core
+        self.dynamic = dynamic
+        self.dynamic_mode = os.getenv("AGENT_DYNAMIC_GRAPH_MODE", "off").lower()
+        if self.dynamic_mode not in {"off", "shadow"}:
+            raise ValueError("durable worker supports AGENT_DYNAMIC_GRAPH_MODE=off|shadow; primary requires quality-gate promotion")
 
     def _remaining_seconds(self, lease: AgentTaskLease) -> float:
         deadline = lease.task.deadline_at
@@ -75,6 +88,32 @@ class DurableStageRunner:
                         callback_token=self.core.token,
                         parent_deadline_at=lease.task.deadline_at,
                     )
+                if stage == "DIAGNOSE" and self.dynamic is not None and self.dynamic_mode == "shadow":
+                    shadow_remaining = self._remaining_seconds(lease)
+                    if shadow_remaining <= 0:
+                        raise DeadlineExceeded("agent run deadline exceeded before dynamic shadow")
+                    shadow_request = request.model_copy(update={"limits": request.limits.model_copy(update={
+                        "deadline_seconds": max(3, min(request.limits.deadline_seconds, int(shadow_remaining))),
+                    })})
+                    async with asyncio.timeout(shadow_remaining):
+                        candidate = await self.dynamic.run(shadow_request, mode="shadow")
+                    comparison = compare_shadow(state, candidate)
+                    metrics.inc("dynamic_shadow_root_cause", "match" if comparison.same_root_cause else "changed")
+                    metrics.inc("dynamic_shadow_citations", "match" if comparison.same_citations else "changed")
+                    state = state.model_copy(update={
+                        "dynamic_graph_ref": candidate.checkpoint_id,
+                        "dynamic_shadow_report": comparison.model_dump(mode="json"),
+                    })
+                    await self.core.trace({
+                        "trace_id": request.trace_id,
+                        "run_id": str(request.run_id),
+                        "task_id": str(lease.task.task_id),
+                        "event_key": "dynamic_graph.shadow",
+                        "event_type": "SHADOW_COMPARISON",
+                        "stage": "DIAGNOSE",
+                        "status": "SUCCEEDED",
+                        "attributes": comparison.model_dump(mode="json"),
+                    })
             await self.core.trace({
                 "trace_id": request.trace_id, "run_id": str(request.run_id), "task_id": str(lease.task.task_id),
                 "event_key": f"stage.{stage}", "event_type": "STAGE_COMPLETED", "stage": stage,
@@ -91,6 +130,10 @@ class DurableStageRunner:
                 fencing_token=lease.task.fencing_token,
             )
         await self.core.complete(str(lease.task.task_id), worker_id, lease.task.fencing_token)
+
+    async def close(self) -> None:
+        if self.dynamic is not None:
+            await self.dynamic.saver.close()
 
     async def _verify(self, lease: AgentTaskLease, worker_id: str) -> None:
         payload = dict(lease.task.input)

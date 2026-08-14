@@ -1,6 +1,7 @@
 from evals.metrics import calculate, gate
 from evals.runner import case_files, dataset_sha256, git_metadata, run_case, serialize_report
 from evals.schema import CaseResult, EvalCase
+from evals.shadow import compare_case
 
 
 def test_dataset_has_30_cases_and_stable_hash() -> None:
@@ -58,3 +59,14 @@ def test_validation_report_keeps_case_details_for_debugging() -> None:
     report = serialize_report({"split": "validation", "results": [item]}, "validation")
 
     assert "expected_root_causes" in report["results"][0]
+
+
+async def test_dynamic_shadow_comparison_does_not_read_expected_answers(tmp_path) -> None:
+    path = next(path for path in case_files("validation") if "release_regression" in path.name)
+    case = EvalCase.model_validate_json(path.read_text())
+    result = await compare_case(case, tmp_path)
+    assert set(result) == {
+        "case_id", "category", "same_root_cause", "same_citations", "confidence_delta",
+        "candidate_rounds", "candidate_terminal_state", "official_tool_calls", "candidate_tool_calls",
+    }
+    assert result["same_root_cause"] is True

@@ -1,0 +1,119 @@
+"""阶段 4 LangGraph 的恢复、预算、冲突和审批中断测试。"""
+
+from uuid import uuid4
+
+from app.dynamic_graph import DynamicInvestigationGraph
+from app.graph import InvestigationGraph
+from app.langgraph_checkpoint import SQLiteCheckpointSaver
+from app.models import Evidence, IncidentContext, StartRunRequest
+from app.reasoner import DeterministicReasoner
+from app.tools import FixtureObservabilitySource, RunbookSearch, ToolRegistry
+
+
+def request(*, max_calls: int = 12) -> StartRunRequest:
+    return StartRunRequest(
+        incident=IncidentContext(
+            incident_id=uuid4(), room_id=uuid4(), title="order-service release errors",
+            severity="SEV1", service_name="order-service", environment="staging",
+            fault_type="release_regression",
+        ),
+        limits={"max_tool_calls": max_calls},
+    )
+
+
+def legacy(source=None) -> InvestigationGraph:
+    return InvestigationGraph(
+        ToolRegistry(source or FixtureObservabilitySource(), RunbookSearch()),
+        DeterministicReasoner(),
+    )
+
+
+async def test_dynamic_state_is_compact_and_diagnosis_cites_ledger(tmp_path) -> None:
+    saver = SQLiteCheckpointSaver(tmp_path / "graph.sqlite3")
+    graph = DynamicInvestigationGraph(legacy(), saver)
+    result = await graph.run(request(), mode="shadow")
+
+    assert result.checkpoint_id
+    assert result.control["terminal_state"] == "DIAGNOSED"
+    assert result.control["round"] == 1
+    assert "content" not in str(result.control).lower()
+    assert set(result.artifact.diagnosis.evidence_ids) <= set(result.control["evidence_ids"])
+    await saver.close()
+
+
+async def test_sqlite_checkpoint_resumes_after_node_boundary_without_repeating_specialists(tmp_path) -> None:
+    path = tmp_path / "resume.sqlite3"
+    first_saver = SQLiteCheckpointSaver(path)
+    first = DynamicInvestigationGraph(legacy(), first_saver, interrupt_after=["parallel_specialists"])
+    started = await first.run(request(), mode="shadow")
+    assert started.control["node"] == "parallel_specialists"
+    assert started.control["round"] == 1
+    thread_id = started.thread_id
+    await first_saver.close()
+
+    second_saver = SQLiteCheckpointSaver(path)
+    second = DynamicInvestigationGraph(legacy(), second_saver)
+    resumed = await second.resume(thread_id)
+    assert resumed.control["terminal_state"] == "DIAGNOSED"
+    assert resumed.control["round"] == 1
+    await second_saver.close()
+
+
+class MissingDeploymentSource(FixtureObservabilitySource):
+    async def deployments(self, incident):
+        return []
+
+
+async def test_gap_replan_is_bounded_by_rounds_and_tool_budget(tmp_path) -> None:
+    saver = SQLiteCheckpointSaver(tmp_path / "bounded.sqlite3")
+    graph = DynamicInvestigationGraph(legacy(MissingDeploymentSource()), saver, max_rounds=2)
+    result = await graph.run(request(max_calls=8), mode="shadow")
+    assert result.control["round"] == 2
+    assert result.control["terminal_state"] == "ABSTAIN"
+    assert result.artifact.diagnosis.confidence <= 0.5
+    assert result.control["tool_calls_used"] <= 8
+    await saver.close()
+
+
+class ConflictingSource(FixtureObservabilitySource):
+    async def metrics(self, incident):
+        return [Evidence(
+            evidence_id="metric-conflict", source_type="METRIC", source="fixture",
+            title="error rate", content="error rate 30%",
+            attributes={"claim_key": "error_rate", "claim_value": 0.30},
+        )]
+
+    async def logs(self, incident):
+        return [Evidence(
+            evidence_id="log-conflict", source_type="LOG", source="fixture",
+            title="error rate", content="error rate 1%",
+            attributes={"claim_key": "error_rate", "claim_value": 0.01},
+        )]
+
+
+async def test_unresolved_conflict_abstains_instead_of_overwriting_evidence(tmp_path) -> None:
+    saver = SQLiteCheckpointSaver(tmp_path / "conflict.sqlite3")
+    graph = DynamicInvestigationGraph(legacy(ConflictingSource()), saver, max_rounds=1)
+    result = await graph.run(request(), mode="shadow")
+    assert result.control["conflict_ids"]
+    assert result.control["terminal_state"] == "ABSTAIN"
+    assert result.artifact.diagnosis.confidence <= 0.4
+    assert {"metric-conflict", "log-conflict"} <= set(result.control["evidence_ids"])
+    await saver.close()
+
+
+async def test_primary_graph_interrupt_survives_process_restart_and_resumes_approval(tmp_path) -> None:
+    path = tmp_path / "approval.sqlite3"
+    first_saver = SQLiteCheckpointSaver(path)
+    first = DynamicInvestigationGraph(legacy(), first_saver)
+    paused = await first.run(request(), mode="primary")
+    assert paused.control.get("__interrupt__")
+    thread_id = paused.thread_id
+    await first_saver.close()
+
+    second_saver = SQLiteCheckpointSaver(path)
+    second = DynamicInvestigationGraph(legacy(), second_saver)
+    resumed = await second.resume(thread_id, {"approved": True, "approval_id": "approval-1"})
+    assert resumed.control["terminal_state"] == "APPROVED"
+    assert resumed.control["approval"]["approval_id"] == "approval-1"
+    await second_saver.close()

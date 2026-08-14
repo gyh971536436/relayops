@@ -256,6 +256,8 @@ class StageState(BaseModel):
     compression_report: CompressionReport | None = None
     tool_calls_used: int = 0
     token_usage: int = 0
+    dynamic_graph_ref: str | None = None
+    dynamic_shadow_report: dict[str, Any] | None = None
 
 
 class DurableTaskStatus(StrEnum):

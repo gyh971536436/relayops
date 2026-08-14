@@ -1,4 +1,4 @@
-.PHONY: infra-up infra-down core execution-worker event-consumer alert-consumer agent demo-order web test build smoke agent-baseline storm-fixtures storm-baseline storm-baseline-live test-storm
+.PHONY: infra-up infra-down core execution-worker event-consumer alert-consumer agent demo-order web test build smoke agent-baseline agent-shadow-eval storm-fixtures storm-baseline storm-baseline-live test-storm
 
 infra-up:
 	docker compose up -d postgres redis redpanda
@@ -23,6 +23,10 @@ agent:
 
 agent-baseline:
 	cd services/agent && ../../.venv/bin/python -m evals.baseline
+
+agent-shadow-eval:
+	cd services/agent && ../../.venv/bin/python -m evals.shadow --split validation --output evals/reports/shadow-phase4-validation.json
+	cd services/agent && ../../.venv/bin/python -m evals.shadow --split holdout --output evals/reports/shadow-phase4-holdout.json
 
 storm-fixtures:
 	python3 -m benchmarks.storm.generator

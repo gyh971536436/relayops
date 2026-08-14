@@ -489,6 +489,8 @@ feat(scheduler): add fair admission control and overload protection
 
 ## 阶段 4：LangGraph 动态调查与人机协同
 
+> 实施状态：已完成 Shadow 版本。旧图仍为正式路径；动态图、持久 Checkpointer、对比评测和 Approval Interrupt 已实现，详见 `docs/ALERT-STORM-PHASE4.md`。
+
 ### 目标
 
 在保留 Core Durable Task、Evidence Ledger 和 Agent Harness 的前提下，将一次 AgentRun 内部的固定调查流程升级为可恢复、可解释、有界循环的动态调查图。
