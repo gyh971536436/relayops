@@ -15,14 +15,20 @@ from .telemetry import metrics
 
 
 class Reasoner(Protocol):
-    async def analyze(self, agent: str, incident: IncidentContext, evidence: list[Evidence], request: StartRunRequest | None = None) -> SpecialistAnalysis: ...
-    async def diagnose(self, incident: IncidentContext, evidence: list[Evidence], partial_agents: list[str], request: StartRunRequest | None = None) -> Diagnosis: ...
+    async def analyze(self, agent: str, incident: IncidentContext, evidence: list[Evidence], request: StartRunRequest | None = None) -> SpecialistAnalysis:
+        """根据已采集证据生成 Specialist 分析，不得虚构工具未返回的观察。"""
+        ...
+
+    async def diagnose(self, incident: IncidentContext, evidence: list[Evidence], partial_agents: list[str], request: StartRunRequest | None = None) -> Diagnosis:
+        """汇总证据生成有引用的根因诊断，建议只读且必须引用账本中的 evidence_id。"""
+        ...
 
 
 class DeterministicReasoner:
     """可复现的离线模式；不会生成工具输出之外的虚构证据。"""
 
     async def analyze(self, agent: str, incident: IncidentContext, evidence: list[Evidence], request: StartRunRequest | None = None) -> SpecialistAnalysis:
+        """按故障类型返回确定性 Specialist 摘要，用于离线评测与本地演示。"""
         summaries = {
             "metrics": "错误率与延迟在 v42 发布后显著升高",
             "logs": "失败日志集中于区域货币归一化错误",
@@ -38,6 +44,7 @@ class DeterministicReasoner:
         return SpecialistAnalysis(summary=summaries[agent], confidence=0.9 if evidence else 0.2)
 
     async def diagnose(self, incident: IncidentContext, evidence: list[Evidence], partial_agents: list[str], request: StartRunRequest | None = None) -> Diagnosis:
+        """按故障类型给出确定性根因与只读建议，引用全部已有 evidence_id。"""
         if incident.fault_type == "database_pool_saturation":
             return Diagnosis(summary="连接池等待和超时证据支持数据库连接池耗尽。",
                 root_cause_hypothesis="database_pool_saturation", confidence=0.9 if len(evidence) >= 2 else 0.4,
@@ -64,6 +71,7 @@ class OpenAIReasoner:
     """可选真实模型模式，使用 Responses API 输出结构化 Pydantic 结果。"""
 
     def __init__(self, model: str, client: AsyncOpenAI | None = None, audit_sink: Callable[[dict[str, Any]], Awaitable[None]] | None = None) -> None:
+        """绑定 OpenAI Responses API 与可选审计 Sink，用于真实模型诊断模式。"""
         if not model:
             raise ValueError("OPENAI_MODEL is required in openai mode")
         self.model = model
@@ -71,6 +79,7 @@ class OpenAIReasoner:
         self.audit_sink = audit_sink
 
     async def analyze(self, agent: str, incident: IncidentContext, evidence: list[Evidence], request: StartRunRequest | None = None) -> SpecialistAnalysis:
+        """调用模型分析单路证据，并审计请求/响应哈希与 Token 用量。"""
         started=datetime.now(timezone.utc);clock=time.monotonic();input_value=json.dumps({"incident":incident.model_dump(mode="json"),"evidence":[item.model_dump(mode="json") for item in evidence]})
         response = await self.client.responses.parse(
             model=self.model,
@@ -84,6 +93,7 @@ class OpenAIReasoner:
         return response.output_parsed
 
     async def diagnose(self, incident: IncidentContext, evidence: list[Evidence], partial_agents: list[str], request: StartRunRequest | None = None) -> Diagnosis:
+        """调用模型生成诊断，并拒绝引用未提供的 evidence_id。"""
         started=datetime.now(timezone.utc);clock=time.monotonic();input_value=json.dumps({"incident":incident.model_dump(mode="json"),"evidence":[item.model_dump(mode="json") for item in evidence],"partial_agents":partial_agents})
         response = await self.client.responses.parse(
             model=self.model,
@@ -100,6 +110,7 @@ class OpenAIReasoner:
         return response.output_parsed
 
     async def _audit(self,request:StartRunRequest|None,call_key:str,agent:str,input_value:str,output_value:str,response:Any,started:datetime,clock:float)->None:
+        """把模型调用哈希与用量写入 Core，不保存 Prompt 原文。"""
         if self.audit_sink is None or request is None or request.task_id is None:return
         usage=getattr(response,"usage",None)
         input_tokens = getattr(usage,"input_tokens",0) if usage else 0

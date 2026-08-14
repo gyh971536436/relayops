@@ -23,6 +23,7 @@ class EvidenceLedger:
     version = LEDGER_VERSION
 
     def __init__(self, items: Iterable[Evidence] | None = None) -> None:
+        """用已有证据初始化账本，并立即重建冲突，供聚合阶段使用。"""
         self._by_hash: dict[str, Evidence] = {}
         self._hash_by_id: dict[str, str] = {}
         self._claims: dict[str, list[str]] = defaultdict(list)
@@ -78,9 +79,11 @@ class EvidenceLedger:
 
     @property
     def conflicts(self) -> list[EvidenceConflict]:
+        """返回当前账本中的证据冲突副本，供诊断降权和 Context 保留双方事实。"""
         return list(self._conflicts)
 
     def find_by_claim(self, claim_key: str) -> list[Evidence]:
+        """按 claim_key 找出同一主张的全部证据，冲突检测不会丢弃任一侧。"""
         ids = set(self._claims.get(claim_key, []))
         return sorted((item for item in self._by_hash.values() if item.evidence_id in ids), key=lambda item: item.evidence_id)
 
@@ -90,10 +93,12 @@ class EvidenceLedger:
         return sorted(set(evidence_ids) - available)
 
     def conflict_ids(self) -> list[str]:
+        """返回稳定的冲突 ID 列表，写入诊断以便调用方回查矛盾证据。"""
         return [self.conflict_id(item) for item in self._conflicts]
 
     @staticmethod
     def conflict_id(conflict: EvidenceConflict) -> str:
+        """用冲突键、证据 ID 和取值生成稳定哈希 ID，供跨阶段引用。"""
         payload = json.dumps({
             "key": conflict.conflict_key,
             "evidence_ids": sorted(conflict.evidence_ids),
@@ -103,6 +108,7 @@ class EvidenceLedger:
 
     @staticmethod
     def _normalize(item: Evidence) -> Evidence:
+        """补齐 claim/raw_reference/content_sha256，兼容旧工具把字段放在 attributes 里。"""
         attributes = dict(item.attributes)
         claim_key = item.claim_key or _optional_string(attributes.get("claim_key"))
         claim_value = item.claim_value if item.claim_value is not None else attributes.get("claim_value")
@@ -116,6 +122,7 @@ class EvidenceLedger:
         })
 
     def _rebuild_conflicts(self) -> None:
+        """同一 claim 出现不同值时生成冲突，保证反证进入后续 Context。"""
         conflicts: list[EvidenceConflict] = []
         for claim_key in sorted(self._claims):
             items = self.find_by_claim(claim_key)
@@ -133,6 +140,7 @@ class EvidenceLedger:
 
 
 def ledger_from_results(results: list[InvestigationResult]) -> EvidenceLedger:
+    """从全部 Specialist 结果构建账本，是聚合阶段的入口。"""
     ledger = EvidenceLedger()
     for result in results:
         ledger.add_result(result)
@@ -140,6 +148,7 @@ def ledger_from_results(results: list[InvestigationResult]) -> EvidenceLedger:
 
 
 def _optional_string(value: Any) -> str | None:
+    """把空字符串当作缺失，避免把空白 claim 当成有效字段。"""
     if value is None:
         return None
     value = str(value).strip()

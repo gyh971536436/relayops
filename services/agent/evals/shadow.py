@@ -23,6 +23,7 @@ ROOT = Path(__file__).resolve().parent
 
 
 async def compare_case(case: EvalCase, directory: Path) -> dict:
+    """对单个 Case 并行跑官方图与动态图，比较根因、引用和工具调用次数。"""
     official_calls: list[str] = []
     official = InvestigationGraph(
         ToolRegistry(FixtureSource(case.tool_fixtures, official_calls), FixtureRunbooks(case.tool_fixtures, official_calls)),
@@ -56,6 +57,7 @@ async def compare_case(case: EvalCase, directory: Path) -> dict:
 
 
 async def evaluate_shadow(split: str) -> dict:
+    """对指定 split 跑 Shadow 评测，汇总根因一致率和候选轮次。"""
     paths = case_files(split)
     cases = [EvalCase.model_validate_json(path.read_text()) for path in paths]
     with tempfile.TemporaryDirectory(prefix="relayops-shadow-") as raw_directory:
@@ -80,6 +82,7 @@ async def evaluate_shadow(split: str) -> dict:
 
 
 def main() -> int:
+    """CLI 入口：写出动态图 Shadow 报告，用于阶段 4 质量对照。"""
     parser = argparse.ArgumentParser()
     parser.add_argument("--split", choices=("validation", "holdout"), default="validation")
     parser.add_argument("--output")

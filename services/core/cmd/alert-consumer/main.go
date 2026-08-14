@@ -18,6 +18,7 @@ import (
 	"github.com/relayops/relayops/services/core/internal/storage"
 )
 
+// main 启动告警消费进程：并行运行 Raw 标准化与 Normalized 投影两个 Consumer Group。
 func main() {
 	if len(os.Args) > 1 && os.Args[1] == "healthcheck" {
 		healthcheck()
@@ -87,6 +88,7 @@ func main() {
 	}
 }
 
+// heartbeat 周期性写入 alert-consumer 心跳与统计，供探针和运维判断流水线是否在推进。
 func heartbeat(ctx context.Context, store *storage.Store, consumer *alertconsumer.Consumer, instance string, logger *slog.Logger) {
 	ticker := time.NewTicker(10 * time.Second)
 	defer ticker.Stop()
@@ -104,6 +106,7 @@ func heartbeat(ctx context.Context, store *storage.Store, consumer *alertconsume
 	}
 }
 
+// healthcheck 检查 alert-consumer 心跳是否新鲜，供容器探针判断消费循环是否存活。
 func healthcheck() {
 	cfg, err := config.Load()
 	if err != nil {

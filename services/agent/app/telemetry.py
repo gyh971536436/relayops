@@ -15,11 +15,13 @@ from typing import Any
 
 class AgentMetrics:
     def __init__(self) -> None:
+        """初始化进程内计数器和摘要统计，供 Prometheus 导出。"""
         self._lock = Lock()
         self.counters: Counter[tuple[str, str]] = Counter()
         self.observations: dict[tuple[str, str], dict[str, float]] = {}
 
     def inc(self, metric: str, label: str = "all") -> None:
+        """累加低基数计数，label 只能是阶段/状态等有限集合。"""
         with self._lock: self.counters[(metric, label)] += 1
 
     def observe(self, metric: str, value: float, label: str = "all") -> None:
@@ -31,6 +33,7 @@ class AgentMetrics:
             item["max"] = max(item["max"], value)
 
     def prometheus(self) -> str:
+        """把计数器和摘要格式化为 Prometheus 文本，供 /metrics 暴露。"""
         with self._lock:
             lines = ["# TYPE relayops_agent_events_total counter"]
             lines.extend(f'relayops_agent_events_total{{event="{metric}",status="{label}"}} {value}' for (metric,label),value in sorted(self.counters.items()))

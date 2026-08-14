@@ -50,6 +50,7 @@ type ArtifactRelease struct {
 	ActivatedAt       *time.Time      `json:"activated_at,omitempty"`
 }
 
+// CanArtifactTransition 判断制品发布状态机是否允许跃迁，把评测报告与人工审批作为门禁。
 func CanArtifactTransition(from, to string, hasReport, safe, approved bool) bool {
 	switch {
 	case from == "CANDIDATE" && to == "VALIDATED":

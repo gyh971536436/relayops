@@ -247,10 +247,12 @@ var transitions = map[string]map[string]bool{
 	"CLOSED":        {},
 }
 
+// CanTransition 判断 Incident 状态机是否允许 from→to，阻止非法生命周期跃迁。
 func CanTransition(from, to string) bool {
 	return transitions[from][to]
 }
 
+// ValidSeverity 校验严重级别是否为 SEV1–SEV4，作为创建与告警入口的共同约束。
 func ValidSeverity(value string) bool {
 	switch value {
 	case "SEV1", "SEV2", "SEV3", "SEV4":
@@ -260,6 +262,7 @@ func ValidSeverity(value string) bool {
 	}
 }
 
+// ValidateIncidentInput 校验创建 Incident 的必填字段与严重级别，拒绝无法路由的脏数据。
 func ValidateIncidentInput(input CreateIncidentInput) error {
 	if len(input.Title) < 3 || len(input.Title) > 200 || !ValidSeverity(input.Severity) ||
 		input.ServiceName == "" || input.Environment == "" {

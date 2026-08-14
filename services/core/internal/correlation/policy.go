@@ -18,6 +18,7 @@ type Key struct {
 	Features  json.RawMessage
 }
 
+// NormalizePolicy 补齐关联策略默认值并规范化标签，保证 Group Key 计算可复现。
 func NormalizePolicy(policy domain.CorrelationPolicy) domain.CorrelationPolicy {
 	if policy.StrategyVersion == "" {
 		policy.StrategyVersion = "deterministic-v1"
@@ -43,6 +44,7 @@ func NormalizePolicy(policy domain.CorrelationPolicy) domain.CorrelationPolicy {
 	return policy
 }
 
+// BuildGroupKey 按租户/服务/选中标签生成确定性分组键，决定哪些告警进入同一组。
 func BuildGroupKey(input domain.AlertEnvelopeV1, policy domain.CorrelationPolicy) Key {
 	policy = NormalizePolicy(policy)
 	selected := make(map[string]string)
@@ -59,6 +61,7 @@ func BuildGroupKey(input domain.AlertEnvelopeV1, policy domain.CorrelationPolicy
 	return Key{Hash: hex.EncodeToString(sum[:]), Canonical: canonical, Features: body}
 }
 
+// EffectiveAt 取告警生效时间：RESOLVED 用 EndsAt，其余用 StartsAt，避免迟到 firing 重开已恢复组。
 func EffectiveAt(input domain.AlertEnvelopeV1) time.Time {
 	if input.Status == "RESOLVED" && input.EndsAt != nil {
 		return input.EndsAt.UTC()
@@ -66,6 +69,7 @@ func EffectiveAt(input domain.AlertEnvelopeV1) time.Time {
 	return input.StartsAt.UTC()
 }
 
+// InitialState 按告警状态给出分组初始状态。
 func InitialState(input domain.AlertEnvelopeV1) string {
 	if input.Status == "RESOLVED" {
 		return "RESOLVED"
@@ -73,6 +77,7 @@ func InitialState(input domain.AlertEnvelopeV1) string {
 	return "OPEN"
 }
 
+// NextState 根据当前状态与生效时间计算下一状态；过期事件被忽略以免乱序回退。
 func NextState(current string, stateChangedAt time.Time, input domain.AlertEnvelopeV1) (string, time.Time, bool) {
 	effective := EffectiveAt(input)
 	if effective.Before(stateChangedAt) {
@@ -90,11 +95,13 @@ func NextState(current string, stateChangedAt time.Time, input domain.AlertEnvel
 	return "FIRING", effective, false
 }
 
+// DecisionHash 对决策身份做稳定哈希，便于审计去重。
 func DecisionHash(eventID, groupID, decisionType, strategyVersion string) string {
 	sum := sha256.Sum256([]byte(strings.Join([]string{eventID, groupID, decisionType, strategyVersion}, "|")))
 	return hex.EncodeToString(sum[:])
 }
 
+// scalar 把标签值压成可比较的标量字符串，参与 Group Key。
 func scalar(value any) string {
 	switch typed := value.(type) {
 	case string:

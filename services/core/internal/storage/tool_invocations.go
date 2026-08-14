@@ -10,6 +10,7 @@ import (
 	"github.com/relayops/relayops/services/core/internal/domain"
 )
 
+// RecordToolInvocation 幂等写入 Allow-list 工具调用审计。Agent 每次调工具都落库，便于 Trace 与策略拒绝事后核查。
 func (s *Store) RecordToolInvocation(ctx context.Context, input domain.ToolInvocationInput) (domain.ToolInvocation, error) {
 	if input.RunID == "" || input.TaskID == "" || input.InvocationKey == "" || input.SkillID == "" ||
 		input.SkillVersion == "" || input.AgentName == "" || input.ToolName == "" || input.ToolVersion == "" ||

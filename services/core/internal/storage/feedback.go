@@ -8,6 +8,7 @@ import (
 	"strings"
 )
 
+// CreateFeedback 由房间成员为 Agent Run 写入人工审核标签。训练与质量闭环用它把 ACCEPTED/UNSAFE 等反馈关联到 Trace。
 func (s *Store) CreateFeedback(ctx context.Context, userID, runID string, input domain.FeedbackInput) (domain.Feedback, error) {
 	input.Source = strings.ToUpper(input.Source)
 	input.Label = strings.ToUpper(input.Label)
@@ -31,6 +32,7 @@ func (s *Store) CreateFeedback(ctx context.Context, userID, runID string, input 
 	return v, nil
 }
 
+// CreateArtifactRelease 由管理员登记 Prompt/Skill/Policy 候选版本。发布流水线用它创建待评估的制品发布单。
 func (s *Store) CreateArtifactRelease(ctx context.Context, userID string, input domain.ArtifactReleaseInput) (domain.ArtifactRelease, error) {
 	var admin bool
 	if err := s.pool.QueryRow(ctx, `SELECT system_role='ADMIN' FROM users WHERE id=$1`, userID).Scan(&admin); err != nil || !admin {
@@ -46,6 +48,7 @@ func (s *Store) CreateArtifactRelease(ctx context.Context, userID string, input 
 	return v, translate(err)
 }
 
+// safeMetrics 校验验证集与 holdout 指标是否满足零未授权调用且未回归。制品晋升到 ACTIVE 前用它做失败即拒绝。
 func safeMetrics(validation, holdout json.RawMessage) bool {
 	var a, b struct {
 		Unauthorized *float64 `json:"unauthorized_tool_call_rate"`
@@ -57,6 +60,7 @@ func safeMetrics(validation, holdout json.RawMessage) bool {
 	return a.Unauthorized != nil && b.Unauthorized != nil && b.Regressed != nil && *a.Unauthorized == 0 && *b.Unauthorized == 0 && !*b.Regressed
 }
 
+// TransitionArtifactRelease 按状态机推进制品发布（含激活时回滚旧 ACTIVE）。管理员用它在评估通过后上线或回滚 Prompt/Skill/Policy。
 func (s *Store) TransitionArtifactRelease(ctx context.Context, userID, id string, input domain.ArtifactTransitionInput) (domain.ArtifactRelease, error) {
 	var admin bool
 	if checkErr := s.pool.QueryRow(ctx, `SELECT system_role='ADMIN' FROM users WHERE id=$1`, userID).Scan(&admin); checkErr != nil || !admin {

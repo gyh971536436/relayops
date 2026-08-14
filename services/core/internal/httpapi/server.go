@@ -53,6 +53,7 @@ type AlertIngestionOptions struct {
 
 type RedisPinger interface{ Ping(context.Context) error }
 
+// New 组装 HTTP Server：绑定存储、鉴权、Hub、Presence 与告警入口选项。
 func New(store *storage.Store, authService *auth.Service, hub *realtime.Hub, presence *realtime.Presence, redisPinger RedisPinger, internalToken, alertToken, commanderID string, logger *slog.Logger, origins []string, alertIngestion AlertIngestionOptions) *Server {
 	allowed := make(map[string]bool)
 	for _, origin := range origins {
@@ -63,6 +64,7 @@ func New(store *storage.Store, authService *auth.Service, hub *realtime.Hub, pre
 	return s
 }
 
+// Handler 注册全部 HTTP/WebSocket 路由，并套上恢复、请求 ID、日志与 CORS 中间件。
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /health/live", s.healthLive)
@@ -108,6 +110,7 @@ func (s *Server) Handler() http.Handler {
 	return s.recover(s.requestID(s.logRequests(s.cors(mux))))
 }
 
+// createFeedback 记录 Agent Run 的人工反馈，供评测与失败分类。
 func (s *Server) createFeedback(w http.ResponseWriter, r *http.Request) {
 	var input domain.FeedbackInput
 	if !decodeJSON(w, r, &input) {
@@ -121,6 +124,7 @@ func (s *Server) createFeedback(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusCreated, map[string]any{"data": value})
 }
 
+// listIncidentAlertGroups 列出 Incident 关联的告警分组，供作战室查看关联结果。
 func (s *Server) listIncidentAlertGroups(w http.ResponseWriter, r *http.Request) {
 	items, err := s.store.ListIncidentAlertGroups(r.Context(), currentUser(r).ID, r.PathValue("incidentID"))
 	if err != nil {
@@ -130,6 +134,7 @@ func (s *Server) listIncidentAlertGroups(w http.ResponseWriter, r *http.Request)
 	writeJSON(w, http.StatusOK, map[string]any{"data": items})
 }
 
+// getIncidentCollaboration 返回团队归属、参与者与 Agent 成员，供协作面板渲染。
 func (s *Server) getIncidentCollaboration(w http.ResponseWriter, r *http.Request) {
 	value, err := s.store.GetIncidentCollaboration(r.Context(), currentUser(r).ID, r.PathValue("incidentID"))
 	if err != nil {
@@ -139,6 +144,7 @@ func (s *Server) getIncidentCollaboration(w http.ResponseWriter, r *http.Request
 	writeJSON(w, http.StatusOK, map[string]any{"data": value})
 }
 
+// addIncidentParticipant 邀请成员加入 Incident，并发布房间事件通知在线客户端。
 func (s *Server) addIncidentParticipant(w http.ResponseWriter, r *http.Request) {
 	var input domain.ParticipantInput
 	if !decodeJSON(w, r, &input) {
@@ -153,6 +159,7 @@ func (s *Server) addIncidentParticipant(w http.ResponseWriter, r *http.Request) 
 	writeJSON(w, http.StatusCreated, map[string]any{"data": participant})
 }
 
+// updateIncidentParticipant 变更成员角色，并发布房间事件同步授权视图。
 func (s *Server) updateIncidentParticipant(w http.ResponseWriter, r *http.Request) {
 	var input domain.ParticipantRoleInput
 	if !decodeJSON(w, r, &input) {
@@ -167,6 +174,7 @@ func (s *Server) updateIncidentParticipant(w http.ResponseWriter, r *http.Reques
 	writeJSON(w, http.StatusOK, map[string]any{"data": participant})
 }
 
+// removeIncidentParticipant 移除成员并发布房间事件，立即收回房间访问权。
 func (s *Server) removeIncidentParticipant(w http.ResponseWriter, r *http.Request) {
 	event, err := s.store.RemoveParticipant(r.Context(), currentUser(r), r.PathValue("incidentID"), r.PathValue("userID"))
 	if err != nil {
@@ -176,6 +184,8 @@ func (s *Server) removeIncidentParticipant(w http.ResponseWriter, r *http.Reques
 	s.hub.Publish(event)
 	w.WriteHeader(http.StatusNoContent)
 }
+
+// createArtifactRelease 由管理员登记候选制品，进入评测发布流水线。
 func (s *Server) createArtifactRelease(w http.ResponseWriter, r *http.Request) {
 	user := currentUser(r)
 	if user.SystemRole != "ADMIN" {
@@ -193,6 +203,8 @@ func (s *Server) createArtifactRelease(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusCreated, map[string]any{"data": value})
 }
+
+// transitionArtifactRelease 由管理员推进制品状态机，门禁由评测报告与审批决定。
 func (s *Server) transitionArtifactRelease(w http.ResponseWriter, r *http.Request) {
 	user := currentUser(r)
 	if user.SystemRole != "ADMIN" {
@@ -211,6 +223,7 @@ func (s *Server) transitionArtifactRelease(w http.ResponseWriter, r *http.Reques
 	writeJSON(w, http.StatusOK, map[string]any{"data": value})
 }
 
+// recordToolInvocation 记录可审计的工具调用，并写入对应 Trace 事件。
 func (s *Server) recordToolInvocation(w http.ResponseWriter, r *http.Request) {
 	if !s.requireAgentToken(w, r) {
 		return
@@ -237,6 +250,7 @@ func (s *Server) recordToolInvocation(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"data": value})
 }
 
+// recordTraceEvent 接收 Agent Worker 上报的 Trace 事件，供跨服务观测关联。
 func (s *Server) recordTraceEvent(w http.ResponseWriter, r *http.Request) {
 	if !s.requireAgentToken(w, r) {
 		return
@@ -255,6 +269,8 @@ func (s *Server) recordTraceEvent(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"data": event, "created": created})
 }
+
+// recordModelCall 记录模型调用的 token 与时延，供 Run 成本汇总。
 func (s *Server) recordModelCall(w http.ResponseWriter, r *http.Request) {
 	if !s.requireAgentToken(w, r) {
 		return
@@ -270,6 +286,7 @@ func (s *Server) recordModelCall(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"data": map[string]string{"status": "recorded"}})
 }
 
+// listAgentTrace 列出 Run 的 Trace 事件，供前端时间线展示。
 func (s *Server) listAgentTrace(w http.ResponseWriter, r *http.Request) {
 	items, err := s.store.ListTrace(r.Context(), currentUser(r).ID, r.PathValue("runID"))
 	if err != nil {
@@ -278,6 +295,8 @@ func (s *Server) listAgentTrace(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"data": items})
 }
+
+// agentMetricsSummary 返回 Run 的工具/token/时延汇总，供成本与质量看板。
 func (s *Server) agentMetricsSummary(w http.ResponseWriter, r *http.Request) {
 	item, err := s.store.AgentMetricsSummary(r.Context(), currentUser(r).ID, r.PathValue("runID"))
 	if err != nil {
@@ -286,12 +305,15 @@ func (s *Server) agentMetricsSummary(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"data": item})
 }
+
+// prometheusMetrics 输出进程内 HTTP 指标与存储快照，供 Prometheus 抓取。
 func (s *Server) prometheusMetrics(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/plain; version=0.0.4")
 	snapshot, _ := s.store.PrometheusSnapshot(r.Context())
 	_, _ = w.Write([]byte(s.metrics.Prometheus() + snapshot))
 }
 
+// ingestAlert 接收旧 Webhook 告警：异步入队或同步摄入并发布房间事件。
 func (s *Server) ingestAlert(w http.ResponseWriter, r *http.Request) {
 	if !validToken(r.Header.Get("X-RelayOps-Alert-Token"), s.alertToken) {
 		writeError(w, domain.ErrUnauthorized, "invalid alert webhook token")
@@ -327,6 +349,7 @@ func (s *Server) ingestAlert(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, status, map[string]any{"data": result})
 }
 
+// ingestAlertEvent 接收 V1 告警信封并写入 Outbox，由 alert-consumer 异步标准化与投影。
 func (s *Server) ingestAlertEvent(w http.ResponseWriter, r *http.Request) {
 	if !validToken(r.Header.Get("X-RelayOps-Alert-Token"), s.alertToken) {
 		writeError(w, domain.ErrUnauthorized, "invalid alert webhook token")
@@ -345,6 +368,7 @@ func (s *Server) ingestAlertEvent(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusAccepted, map[string]any{"data": receipt})
 }
 
+// startAgentRun 为 Incident 创建持久化 Agent Task，并发布房间事件通知前端。
 func (s *Server) startAgentRun(w http.ResponseWriter, r *http.Request) {
 	if !canRespond(currentUser(r).SystemRole) {
 		writeError(w, domain.ErrForbidden, "responder role required")
@@ -359,6 +383,7 @@ func (s *Server) startAgentRun(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusAccepted, map[string]any{"data": run})
 }
 
+// cancelAgentRun 取消进行中的 Agent Run，并发布房间事件。
 func (s *Server) cancelAgentRun(w http.ResponseWriter, r *http.Request) {
 	if !canRespond(currentUser(r).SystemRole) {
 		writeError(w, domain.ErrForbidden, "responder role required")
@@ -373,6 +398,7 @@ func (s *Server) cancelAgentRun(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"data": map[string]string{"status": "CANCELLED"}})
 }
 
+// requireAgentToken 校验内部 Worker Token，保护 Agent 回调与任务接口。
 func (s *Server) requireAgentToken(w http.ResponseWriter, r *http.Request) bool {
 	if validToken(r.Header.Get("X-RelayOps-Internal-Token"), s.internalToken) {
 		return true
@@ -381,6 +407,7 @@ func (s *Server) requireAgentToken(w http.ResponseWriter, r *http.Request) bool 
 	return false
 }
 
+// claimAgentTask Worker 领取带 Lease 的 Agent Task；无任务时返回 204。
 func (s *Server) claimAgentTask(w http.ResponseWriter, r *http.Request) {
 	if !s.requireAgentToken(w, r) {
 		return
@@ -401,6 +428,7 @@ func (s *Server) claimAgentTask(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"data": lease})
 }
 
+// heartbeatAgentTask 续期 Task Lease 并校验 fencing token，防止过期 Worker 继续写。
 func (s *Server) heartbeatAgentTask(w http.ResponseWriter, r *http.Request) {
 	if !s.requireAgentToken(w, r) {
 		return
@@ -417,6 +445,7 @@ func (s *Server) heartbeatAgentTask(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"data": task})
 }
 
+// saveAgentCheckpoint 持久化图状态检查点，并写入 CHECKPOINT Trace。
 func (s *Server) saveAgentCheckpoint(w http.ResponseWriter, r *http.Request) {
 	if !s.requireAgentToken(w, r) {
 		return
@@ -441,6 +470,7 @@ func (s *Server) saveAgentCheckpoint(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"data": checkpoint, "created": created})
 }
 
+// completeAgentTask 将 Task 标记成功，结束本次 Agent 执行。
 func (s *Server) completeAgentTask(w http.ResponseWriter, r *http.Request) {
 	if !s.requireAgentToken(w, r) {
 		return
@@ -456,6 +486,7 @@ func (s *Server) completeAgentTask(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"data": map[string]string{"status": "SUCCEEDED"}})
 }
 
+// failAgentTask 将 Task 标记失败或重试，必要时发布房间事件。
 func (s *Server) failAgentTask(w http.ResponseWriter, r *http.Request) {
 	if !s.requireAgentToken(w, r) {
 		return
@@ -475,6 +506,7 @@ func (s *Server) failAgentTask(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"data": map[string]bool{"retrying": event == nil}})
 }
 
+// getLatestAgentRun 返回 Incident 最近一次 Agent Run，供前端恢复进度。
 func (s *Server) getLatestAgentRun(w http.ResponseWriter, r *http.Request) {
 	run, err := s.store.GetLatestAgentRun(r.Context(), currentUser(r).ID, r.PathValue("incidentID"))
 	if err != nil {
@@ -484,6 +516,7 @@ func (s *Server) getLatestAgentRun(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"data": run})
 }
 
+// listAgentSteps 列出 Run 的步骤时间线。
 func (s *Server) listAgentSteps(w http.ResponseWriter, r *http.Request) {
 	steps, err := s.store.ListAgentSteps(r.Context(), currentUser(r).ID, r.PathValue("runID"))
 	if err != nil {
@@ -493,6 +526,7 @@ func (s *Server) listAgentSteps(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"data": steps})
 }
 
+// recordAgentStep 接收 Runtime 步骤回调：落库、写 Trace、必要时创建修复提案。
 func (s *Server) recordAgentStep(w http.ResponseWriter, r *http.Request) {
 	if !validToken(r.Header.Get("X-RelayOps-Internal-Token"), s.internalToken) {
 		writeError(w, domain.ErrUnauthorized, "invalid internal token")
@@ -565,6 +599,7 @@ func (s *Server) recordAgentStep(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"data": step})
 }
 
+// proposesRollback 检查诊断输出是否提议回滚工具，用于自动创建修复提案。
 func proposesRollback(output json.RawMessage) bool {
 	var diagnosis struct {
 		ProposedTool string `json:"proposed_tool"`
@@ -572,14 +607,18 @@ func proposesRollback(output json.RawMessage) bool {
 	return json.Unmarshal(output, &diagnosis) == nil && diagnosis.ProposedTool == rollbackToolName
 }
 
+// validToken 以恒定时间比较 Token，避免时序侧信道。
 func validToken(provided, expected string) bool {
 	left, right := []byte(provided), []byte(expected)
 	return len(left) > 0 && len(right) > 0 && len(left) == len(right) && subtle.ConstantTimeCompare(left, right) == 1
 }
+
+// canRespond 判断角色是否可写 Incident/Agent，只读观察者不走变更接口。
 func canRespond(role string) bool {
 	return role == "RESPONDER" || role == "APPROVER" || role == "ADMIN"
 }
 
+// getRemediation 返回 Incident 最近一次修复提案与审批状态。
 func (s *Server) getRemediation(w http.ResponseWriter, r *http.Request) {
 	value, err := s.store.GetLatestRemediation(r.Context(), currentUser(r).ID, r.PathValue("incidentID"))
 	if err != nil {
@@ -589,6 +628,7 @@ func (s *Server) getRemediation(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"data": value})
 }
 
+// decideApproval 提交审批决定并发布房间事件；通过后由执行 Worker 真正跑工具。
 func (s *Server) decideApproval(w http.ResponseWriter, r *http.Request) {
 	var input domain.ApprovalDecisionInput
 	if !decodeJSON(w, r, &input) {
@@ -609,9 +649,12 @@ func (s *Server) decideApproval(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusAccepted, map[string]any{"data": value})
 }
 
+// healthLive 进程存活探针，不检查依赖。
 func (s *Server) healthLive(w http.ResponseWriter, _ *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 }
+
+// healthReady 就绪探针：PostgreSQL 与 Redis 均可达才对外接流量。
 func (s *Server) healthReady(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
 	defer cancel()
@@ -631,6 +674,7 @@ func (s *Server) healthReady(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"status": "ready", "checks": checks})
 }
 
+// login 校验邮箱密码并返回 Access/Refresh Token。
 func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Email    string `json:"email"`
@@ -646,6 +690,8 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"data": tokens})
 }
+
+// refresh 轮换 Refresh Token 并签发新的 Access Token。
 func (s *Server) refresh(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		RefreshToken string `json:"refresh_token"`
@@ -660,10 +706,13 @@ func (s *Server) refresh(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"data": tokens})
 }
+
+// me 返回当前鉴权用户资料。
 func (s *Server) me(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"data": currentUser(r)})
 }
 
+// listIncidents 列出当前用户可见的 Incident。
 func (s *Server) listIncidents(w http.ResponseWriter, r *http.Request) {
 	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
 	items, err := s.store.ListIncidents(r.Context(), currentUser(r).ID, limit)
@@ -673,6 +722,8 @@ func (s *Server) listIncidents(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"data": items})
 }
+
+// getIncident 按 ID 读取单个 Incident。
 func (s *Server) getIncident(w http.ResponseWriter, r *http.Request) {
 	item, err := s.store.GetIncident(r.Context(), currentUser(r).ID, r.PathValue("incidentID"))
 	if err != nil {
@@ -681,6 +732,8 @@ func (s *Server) getIncident(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"data": item})
 }
+
+// createIncident 创建 Incident 并发布房间事件，作为作战室入口。
 func (s *Server) createIncident(w http.ResponseWriter, r *http.Request) {
 	if !canRespond(currentUser(r).SystemRole) {
 		writeError(w, domain.ErrForbidden, "responder role required")
@@ -700,6 +753,8 @@ func (s *Server) createIncident(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusCreated, map[string]any{"data": item})
 }
+
+// transitionIncident 按乐观锁推进 Incident 状态机，并发布房间事件。
 func (s *Server) transitionIncident(w http.ResponseWriter, r *http.Request) {
 	if !canRespond(currentUser(r).SystemRole) {
 		writeError(w, domain.ErrForbidden, "responder role required")
@@ -720,6 +775,8 @@ func (s *Server) transitionIncident(w http.ResponseWriter, r *http.Request) {
 	s.hub.Publish(event)
 	writeJSON(w, http.StatusOK, map[string]any{"data": item})
 }
+
+// listEvents 按 room_seq 游标分页读取房间事件，供前端补放与重连。
 func (s *Server) listEvents(w http.ResponseWriter, r *http.Request) {
 	incident, err := s.store.GetIncident(r.Context(), currentUser(r).ID, r.PathValue("incidentID"))
 	if err != nil {
@@ -742,6 +799,8 @@ func (s *Server) listEvents(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"data": events, "page": map[string]any{"after_seq": after, "next_after_seq": next, "has_more": len(events) == limit}})
 }
+
+// postMessage 向房间追加人类消息（幂等），新消息发布到 Hub。
 func (s *Server) postMessage(w http.ResponseWriter, r *http.Request) {
 	if !canRespond(currentUser(r).SystemRole) {
 		writeError(w, domain.ErrForbidden, "responder role required")
@@ -771,6 +830,7 @@ func (s *Server) postMessage(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, status, map[string]any{"data": event, "created": created})
 }
 
+// websocket 鉴权后升级为房间实时连接：订阅 Hub、维护 Presence，并驱动读写协程。
 func (s *Server) websocket(w http.ResponseWriter, r *http.Request) {
 	user, err := s.auth.ParseAccessToken(r.URL.Query().Get("token"))
 	if err != nil {
@@ -826,11 +886,13 @@ func (s *Server) websocket(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// writeSocket 把 Hub 事件与心跳 Ping 写入 WebSocket；慢客户端会被上游踢掉。
 func (s *Server) writeSocket(conn *websocket.Conn, sub *realtime.Subscription, last int64, done chan<- struct{}) {
 	defer close(done)
 	ticker := time.NewTicker(20 * time.Second)
 	defer ticker.Stop()
 	delivery := newSocketDelivery(last, 512)
+	// send 经去重窗口过滤后写入一帧房间事件。
 	send := func(e domain.RoomEvent) error {
 		if !delivery.Accept(e) {
 			return nil
@@ -869,10 +931,12 @@ type socketDelivery struct {
 	order []string
 }
 
+// newSocketDelivery 创建按序号下限与近期 ID 去重的投递窗口，容忍多实例短暂乱序。
 func newSocketDelivery(floor int64, limit int) *socketDelivery {
 	return &socketDelivery{floor: floor, limit: limit, seen: make(map[string]struct{}), order: make([]string, 0, limit)}
 }
 
+// Accept 决定是否把事件写入套接字：丢掉历史与重复 ID，保留乱序到达的新序号。
 func (d *socketDelivery) Accept(event domain.RoomEvent) bool {
 	if event.RoomSeq <= d.floor {
 		return false
@@ -892,6 +956,7 @@ func (d *socketDelivery) Accept(event domain.RoomEvent) bool {
 	return true
 }
 
+// requireAuth 解析 Bearer Access Token 并把用户放入 context，保护需登录的 API。
 func (s *Server) requireAuth(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		parts := strings.Fields(r.Header.Get("Authorization"))
@@ -907,8 +972,11 @@ func (s *Server) requireAuth(next http.Handler) http.Handler {
 		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), userKey, user)))
 	})
 }
+
+// currentUser 从请求 context 取出已鉴权用户。
 func currentUser(r *http.Request) domain.User { return r.Context().Value(userKey).(domain.User) }
 
+// decodeJSON 解码唯一 JSON 对象并拒绝未知字段，统一入口校验。
 func decodeJSON(w http.ResponseWriter, r *http.Request, target any) bool {
 	r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
 	decoder := json.NewDecoder(r.Body)
@@ -923,11 +991,15 @@ func decodeJSON(w http.ResponseWriter, r *http.Request, target any) bool {
 	}
 	return true
 }
+
+// writeJSON 以 JSON 写出成功响应。
 func writeJSON(w http.ResponseWriter, status int, value any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(value)
 }
+
+// writeError 把领域错误映射为 HTTP 状态码与稳定错误码。
 func writeError(w http.ResponseWriter, err error, message string) {
 	status := http.StatusInternalServerError
 	code := "INTERNAL"
@@ -955,6 +1027,7 @@ func writeError(w http.ResponseWriter, err error, message string) {
 	writeJSON(w, status, map[string]any{"error": map[string]string{"code": code, "message": message}})
 }
 
+// cors 按白名单回写跨域头，并短路 OPTIONS 预检。
 func (s *Server) cors(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		origin := r.Header.Get("Origin")
@@ -971,6 +1044,8 @@ func (s *Server) cors(next http.Handler) http.Handler {
 		next.ServeHTTP(w, r)
 	})
 }
+
+// requestID 分配请求 ID 与 Trace ID，并写入响应头供下游关联。
 func (s *Server) requestID(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		id := r.Header.Get("X-Request-ID")
@@ -1000,6 +1075,7 @@ type statusWriter struct {
 	status int
 }
 
+// WriteHeader 捕获首次状态码，供访问日志与指标使用。
 func (w *statusWriter) WriteHeader(status int) {
 	if w.status != 0 {
 		return
@@ -1007,12 +1083,16 @@ func (w *statusWriter) WriteHeader(status int) {
 	w.status = status
 	w.ResponseWriter.WriteHeader(status)
 }
+
+// Write 在隐式 200 时补记状态码，再写出响应体。
 func (w *statusWriter) Write(body []byte) (int, error) {
 	if w.status == 0 {
 		w.WriteHeader(http.StatusOK)
 	}
 	return w.ResponseWriter.Write(body)
 }
+
+// logRequests 记录非 WebSocket 请求的时延与指标，并尽力导出 OTLP Span。
 func (s *Server) logRequests(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		start := time.Now()
@@ -1036,6 +1116,8 @@ func (s *Server) logRequests(next http.Handler) http.Handler {
 		s.logger.Info("http request", "method", r.Method, "path", r.URL.Path, "duration", time.Since(start))
 	})
 }
+
+// recover 捕获 handler panic，避免单个请求打垮整个 HTTP 进程。
 func (s *Server) recover(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		defer func() {

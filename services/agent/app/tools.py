@@ -17,13 +17,22 @@ from .governance import GovernedTools, ToolSpec
 
 
 class ObservabilitySource(Protocol):
-    async def metrics(self, incident: IncidentContext) -> list[Evidence]: ...
-    async def logs(self, incident: IncidentContext) -> list[Evidence]: ...
-    async def deployments(self, incident: IncidentContext) -> list[Evidence]: ...
+    async def metrics(self, incident: IncidentContext) -> list[Evidence]:
+        """拉取服务指标证据，供 Metrics Specialist 判断错误率与延迟回归。"""
+        ...
+
+    async def logs(self, incident: IncidentContext) -> list[Evidence]:
+        """拉取结构化日志证据，供 Logs Specialist 定位主导错误。"""
+        ...
+
+    async def deployments(self, incident: IncidentContext) -> list[Evidence]:
+        """拉取近期发布记录，供 Deploy Specialist 对齐事故时间窗。"""
+        ...
 
 
 class HTTPObservabilitySource:
     def __init__(self, base_url: str, timeout: float = 4.0) -> None:
+        """连接 Demo 可观测性 HTTP 源，用于本地联调真实指标/日志/发布接口。"""
         self.base_url = base_url.rstrip("/")
         self.timeout = timeout
         self.client = httpx.AsyncClient(
@@ -32,20 +41,25 @@ class HTTPObservabilitySource:
         )
 
     async def _get(self, path: str, incident: IncidentContext) -> list[Evidence]:
+        """按服务名查询可观测性接口，并把响应校验为 Evidence 契约。"""
         response = await self.client.get(f"{self.base_url}{path}", params={"service": incident.service_name})
         response.raise_for_status()
         return [Evidence.model_validate(item) for item in response.json()["data"]]
 
     async def close(self) -> None:
+        """关闭 HTTP 连接池，供应用生命周期结束时回收。"""
         await self.client.aclose()
 
     async def metrics(self, incident: IncidentContext) -> list[Evidence]:
+        """从 HTTP 源读取指标证据。"""
         return await self._get("/api/observability/metrics", incident)
 
     async def logs(self, incident: IncidentContext) -> list[Evidence]:
+        """从 HTTP 源读取日志证据。"""
         return await self._get("/api/observability/logs", incident)
 
     async def deployments(self, incident: IncidentContext) -> list[Evidence]:
+        """从 HTTP 源读取发布证据。"""
         return await self._get("/api/observability/deployments", incident)
 
 
@@ -53,6 +67,7 @@ class FixtureObservabilitySource:
     """为测试和离线面试演示提供确定性证据。"""
 
     async def metrics(self, incident: IncidentContext) -> list[Evidence]:
+        """返回 v42 发布后错误率飙升的确定性指标证据。"""
         return [Evidence(
             evidence_id="metric:error-rate-v42", source_type="METRIC", source="demo-prometheus",
             title="5xx error rate regression", content="5xx rate rose from 0.4% to 34.7% within 90 seconds of v42 rollout.",
@@ -60,6 +75,7 @@ class FixtureObservabilitySource:
         )]
 
     async def logs(self, incident: IncidentContext) -> list[Evidence]:
+        """返回货币归一化错误占主导的确定性日志证据。"""
         return [Evidence(
             evidence_id="log:nil-currency-v42", source_type="LOG", source="demo-loki",
             title="Dominant checkout exception", content="82% of failures contain 'currency resolver: unsupported region code' on version v42.",
@@ -67,6 +83,7 @@ class FixtureObservabilitySource:
         )]
 
     async def deployments(self, incident: IncidentContext) -> list[Evidence]:
+        """返回与告警窗口对齐的 v42 全量发布证据。"""
         return [Evidence(
             evidence_id="deploy:v42", source_type="DEPLOYMENT", source="demo-deployments",
             title="Recent order-service rollout", content="v42 reached 100% traffic two minutes before the alert; v41 was healthy.",
@@ -91,10 +108,12 @@ RUNBOOKS = [
 
 
 def _tokens(value: str) -> list[str]:
+    """把文本拆成小写词元，供 Runbook 词法检索使用。"""
     return re.findall(r"[a-z0-9]+", value.lower())
 
 
 def _vector(value: str, dimensions: int = 64) -> list[float]:
+    """用确定性哈希把词元映射成单位向量，避免依赖外部 Embedding。"""
     result = [0.0] * dimensions
     for token in _tokens(value):
         digest = hashlib.sha256(token.encode()).digest()
@@ -105,6 +124,7 @@ def _vector(value: str, dimensions: int = 64) -> list[float]:
 
 
 def _cosine(left: list[float], right: list[float]) -> float:
+    """计算两个哈希向量的余弦相似度，作为 Runbook 语义分。"""
     return sum(a * b for a, b in zip(left, right, strict=True))
 
 
@@ -112,9 +132,11 @@ class RunbookSearch:
     """离线混合检索：词法重叠加确定性哈希向量。"""
 
     def __init__(self, documents: list[Runbook] | None = None) -> None:
+        """加载内置或注入的 Runbook 文档，供调查阶段检索处置手册。"""
         self.documents = documents or RUNBOOKS
 
     async def search(self, incident: IncidentContext, query: str, limit: int = 2) -> list[Evidence]:
+        """按服务过滤后做词法+向量混合排序，返回最相关的 Runbook 证据。"""
         query_terms = Counter(_tokens(query))
         query_vector = _vector(query)
         ranked: list[tuple[float, Runbook]] = []
@@ -136,19 +158,24 @@ class RunbookSearch:
 
 class ToolRegistry:
     def __init__(self, observability: ObservabilitySource, runbooks: RunbookSearch) -> None:
+        """把可观测性源与 Runbook 检索器组成内部只读工具注册表。"""
         self.observability = observability
         self.runbooks = runbooks
 
     async def query_metrics(self, incident: IncidentContext) -> list[Evidence]:
+        """查询事故服务的指标证据。"""
         return await self.observability.metrics(incident)
 
     async def query_logs(self, incident: IncidentContext) -> list[Evidence]:
+        """查询事故服务的日志证据。"""
         return await self.observability.logs(incident)
 
     async def query_deployments(self, incident: IncidentContext) -> list[Evidence]:
+        """查询事故服务的发布证据。"""
         return await self.observability.deployments(incident)
 
     async def search_runbooks(self, incident: IncidentContext, query: str) -> list[Evidence]:
+        """按事故上下文检索已批准的 Runbook。"""
         return await self.runbooks.search(incident, query)
 
 
@@ -167,19 +194,24 @@ INCIDENT_SCHEMA = {
 
 
 def build_governed_tools(registry: ToolRegistry) -> GovernedTools:
+    """把内部工具包装成带 Schema 与 Allow-list 的 GovernedTools，供 Harness 调用。"""
     governed = GovernedTools()
     common = {"type": "object", "required": ["incident"], "properties": {"incident": INCIDENT_SCHEMA}, "additionalProperties": False}
 
     async def metrics(args: dict[str, Any]) -> list[Evidence]:
+        """治理层入口：从参数中解析事故上下文并查询指标。"""
         return await registry.query_metrics(IncidentContext.model_validate(args["incident"]))
 
     async def logs(args: dict[str, Any]) -> list[Evidence]:
+        """治理层入口：从参数中解析事故上下文并查询日志。"""
         return await registry.query_logs(IncidentContext.model_validate(args["incident"]))
 
     async def deployments(args: dict[str, Any]) -> list[Evidence]:
+        """治理层入口：从参数中解析事故上下文并查询发布记录。"""
         return await registry.query_deployments(IncidentContext.model_validate(args["incident"]))
 
     async def runbooks(args: dict[str, Any]) -> list[Evidence]:
+        """治理层入口：按事故与查询词检索 Runbook。"""
         return await registry.search_runbooks(IncidentContext.model_validate(args["incident"]), str(args["query"]))
 
     for name, description, handler in (

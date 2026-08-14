@@ -17,6 +17,7 @@ CATEGORIES = [
 
 
 def evidence(case_id: str, source: str, value: str | None = None) -> dict:
+    """生成确定性 Fixture 证据，可选附带 claim 以便制造冲突 Case。"""
     item = {"evidence_id": f"{case_id}:{source}", "source_type": source.upper(), "source": "eval-fixture",
         "title": f"{source} evidence", "content": f"deterministic {source} observation for {case_id}",
         "source_reliability": "fixture", "attributes": {}}

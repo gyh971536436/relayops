@@ -29,6 +29,7 @@ from fastapi.responses import PlainTextResponse
 
 
 def create_app(*, runtime: AgentRuntime | None = None, worker: AgentWorker | None = None) -> FastAPI:
+    """组装调查图、演示 Runtime 与可选持久化 Worker，并注册内部 API。"""
     mode = os.getenv("AGENT_OBSERVABILITY_MODE", "fixture")
     source = HTTPObservabilitySource(os.getenv("DEMO_ORDER_BASE_URL", "http://localhost:8090")) if mode == "http" else FixtureObservabilitySource()
     reasoner = OpenAIReasoner(os.getenv("OPENAI_MODEL", "")) if os.getenv("AGENT_REASONER_MODE") == "openai" else DeterministicReasoner()
@@ -71,10 +72,12 @@ def create_app(*, runtime: AgentRuntime | None = None, worker: AgentWorker | Non
     callback_base = os.getenv("CORE_INTERNAL_BASE_URL", "http://localhost:8080")
 
     def require_internal_token(x_relayops_internal_token: str | None = Header(default=None)) -> None:
+        """校验内部 Token，阻止未授权调用方启动调查或读取 Run。"""
         if not x_relayops_internal_token or not secrets.compare_digest(x_relayops_internal_token, expected_internal_token):
             raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="invalid internal token")
 
     def validate_callback(url: str | None) -> None:
+        """限制回调只能指向配置的 Core 内部 API，防止步骤事件被劫持。"""
         if not url:
             return
         target, allowed = urlparse(url), urlparse(callback_base)
@@ -87,6 +90,7 @@ def create_app(*, runtime: AgentRuntime | None = None, worker: AgentWorker | Non
 
     @asynccontextmanager
     async def lifespan(_: FastAPI):
+        """启动时拉起持久化 Worker，关闭时取消任务并释放 HTTP 客户端。"""
         worker_task: asyncio.Task[None] | None = None
         if worker is not None:
             worker_task = asyncio.create_task(worker.run_forever(), name="relayops-agent-worker")
@@ -113,10 +117,12 @@ def create_app(*, runtime: AgentRuntime | None = None, worker: AgentWorker | Non
 
     @app.get("/health/live")
     async def live() -> dict[str, str]:
+        """存活探针：进程能响应即视为存活。"""
         return {"status": "ok"}
 
     @app.get("/health/ready")
     async def ready() -> dict[str, str]:
+        """就绪探针：启用 Worker 时要求轮询协程仍在运行。"""
         task = app.state.worker_task
         if worker is not None and (task is None or task.done()):
             raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="agent worker is not running")
@@ -124,10 +130,12 @@ def create_app(*, runtime: AgentRuntime | None = None, worker: AgentWorker | Non
 
     @app.get("/metrics", response_class=PlainTextResponse)
     async def prometheus_metrics() -> str:
+        """导出低基数 Agent 指标，供 Prometheus 抓取调查与工具调用健康度。"""
         return metrics.prometheus()
 
     @app.post("/api/v1/runs", response_model=RunView, status_code=status.HTTP_202_ACCEPTED, dependencies=[Depends(require_internal_token)])
     async def start_run(request: StartRunRequest, wait: bool = Query(default=False)) -> RunView:
+        """启动一次事故调查；wait=true 时同步等到图执行结束，供测试与演示使用。"""
         validate_callback(request.callback_url)
         if wait:
             return await app.state.runtime.execute_and_wait(request)
@@ -135,6 +143,7 @@ def create_app(*, runtime: AgentRuntime | None = None, worker: AgentWorker | Non
 
     @app.get("/api/v1/runs/{run_id}", response_model=RunView, dependencies=[Depends(require_internal_token)])
     async def get_run(run_id: UUID) -> RunView:
+        """查询演示 Runtime 中的 Run 视图；持久化事实仍以 Core 为准。"""
         run = await app.state.runtime.get(run_id)
         if run is None:
             raise HTTPException(status_code=404, detail="run not found")
@@ -142,6 +151,7 @@ def create_app(*, runtime: AgentRuntime | None = None, worker: AgentWorker | Non
 
     @app.post("/api/v1/verifications", status_code=status.HTTP_202_ACCEPTED, dependencies=[Depends(require_internal_token)])
     async def start_verification(request: StartVerificationRequest, background: BackgroundTasks) -> dict[str, str]:
+        """异步启动只读恢复验证，检查动作后 SLO 是否回到健康区间。"""
         validate_callback(request.callback_url)
         background.add_task(app.state.verifier.verify, request)
         return {"status": "accepted", "tool_call_id": str(request.tool_call_id)}

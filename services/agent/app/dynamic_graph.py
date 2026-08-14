@@ -82,6 +82,7 @@ class DynamicInvestigationGraph:
         max_rounds: int = 3,
         interrupt_after: list[str] | None = None,
     ) -> None:
+        """用官方调查图节点组装有界 LangGraph，并把恢复状态交给 SQLite Checkpointer。"""
         if max_rounds < 1 or max_rounds > 10:
             raise ValueError("max_rounds must be between 1 and 10")
         self.legacy = legacy
@@ -94,6 +95,7 @@ class DynamicInvestigationGraph:
         )
 
     def _build(self) -> StateGraph[DynamicState]:
+        """声明 triage→诊断→审批的有界节点与条件边，限制调查轮次与动作权限。"""
         graph = StateGraph(DynamicState)
         graph.add_node("triage", self._triage)
         graph.add_node("generate_hypotheses", self._generate_hypotheses)
@@ -134,6 +136,7 @@ class DynamicInvestigationGraph:
         callback_url: str = "",
         callback_token: str = "",
     ) -> DynamicRunResult:
+        """从空 Artifact 启动一次动态调查，用于 Shadow 对比或未来 Primary 路径。"""
         thread_id = str(request.run_id)
         request = request.model_copy(update={
             "callback_url": callback_url or None,
@@ -158,15 +161,18 @@ class DynamicInvestigationGraph:
         return await self._result(thread_id, result)
 
     async def resume(self, thread_id: str, approval: dict[str, Any] | None = None) -> DynamicRunResult:
+        """从审批中断点恢复图执行，把人工决策写回 LangGraph Checkpoint。"""
         command: Command[Any] | None = Command(resume=approval) if approval is not None else None
         result = await self.graph.ainvoke(command, self._config(thread_id))
         return await self._result(thread_id, result)
 
     @staticmethod
     def _config(thread_id: str) -> dict[str, Any]:
+        """把 run_id 映射为 LangGraph thread_id，隔离一次调查的 Checkpoint。"""
         return {"configurable": {"thread_id": thread_id}}
 
     async def _result(self, thread_id: str, control: dict[str, Any]) -> DynamicRunResult:
+        """组装控制面状态与业务 Artifact，供 Shadow 比较和 Checkpoint 引用。"""
         raw = await self.saver.load_artifact(thread_id)
         if raw is None:
             raise RuntimeError("dynamic graph artifact is missing")
@@ -180,21 +186,25 @@ class DynamicInvestigationGraph:
         )
 
     async def _artifact(self, state: DynamicState) -> StageState:
+        """读取独立 Artifact Store 中的 StageState，避免把业务证据塞进 LangGraph Channel。"""
         raw = await self.saver.load_artifact(state["thread_id"])
         if raw is None:
             raise RuntimeError("dynamic artifact not initialized")
         return StageState.model_validate(raw)
 
     async def _save(self, state: DynamicState, artifact: StageState) -> None:
+        """把官方阶段产物写回 Artifact Store，供后续节点和恢复使用。"""
         await self.saver.save_artifact(state["thread_id"], artifact.model_dump(mode="json"))
 
     async def _triage(self, state: DynamicState) -> DynamicState:
+        """复用官方 PLAN 阶段选择 Skill，作为动态图的入口分流。"""
         artifact = await self._artifact(state)
         artifact = await self.legacy.run_stage("PLAN", artifact, callback_url="", callback_token="")
         await self._save(state, artifact)
         return {"node": "triage", "selected_skill": artifact.skill.skill_id if artifact.skill else "unknown", "plan": artifact.plan}
 
     async def _generate_hypotheses(self, state: DynamicState) -> DynamicState:
+        """按 Skill 生成有界假设，指导后续需要采集的证据类型。"""
         skill = state.get("selected_skill", "generic_investigation")
         mapping = {
             "release_regression": ("bad_release", "A recent deployment caused the regression", ["deployment", "metric", "log"]),
@@ -206,9 +216,11 @@ class DynamicInvestigationGraph:
         return {"node": "generate_hypotheses", "hypotheses": [hypothesis.model_dump()]}
 
     async def _plan_evidence(self, state: DynamicState) -> DynamicState:
+        """透传官方 PLAN 产出的工具列表，保持与确定性 Planner 一致。"""
         return {"node": "plan_evidence", "plan": list(state.get("plan", []))}
 
     async def _parallel_specialists(self, state: DynamicState) -> DynamicState:
+        """复用官方 INVESTIGATE 阶段并行调用 Specialist，并累计轮次与预算消耗。"""
         artifact = await self._artifact(state)
         artifact = await self.legacy.run_stage("INVESTIGATE", artifact, callback_url="", callback_token="")
         await self._save(state, artifact)
@@ -220,6 +232,7 @@ class DynamicInvestigationGraph:
         }
 
     async def _aggregate(self, state: DynamicState) -> DynamicState:
+        """复用官方 AGGREGATE 阶段汇总证据、冲突与缺失项。"""
         artifact = await self._artifact(state)
         artifact = await self.legacy.run_stage("AGGREGATE", artifact, callback_url="", callback_token="")
         await self._save(state, artifact)
@@ -231,6 +244,7 @@ class DynamicInvestigationGraph:
         }
 
     async def _gap_analysis(self, state: DynamicState) -> DynamicState:
+        """判断证据是否充分，并在预算内决定重规划、冲突处理或进入诊断。"""
         missing, conflicts = state.get("missing_evidence", []), state.get("conflict_ids", [])
         artifact = await self._artifact(state)
         within_budget = (
@@ -253,6 +267,7 @@ class DynamicInvestigationGraph:
 
     @staticmethod
     def _route_gap(state: DynamicState) -> str:
+        """根据缺口分析结果选择重规划、冲突处理或诊断节点。"""
         gap = GapAnalysis.model_validate(state.get("gap", {}))
         if gap.can_replan:
             return "replan"
@@ -261,13 +276,16 @@ class DynamicInvestigationGraph:
         return "diagnose"
 
     async def _replan(self, state: DynamicState) -> DynamicState:
+        """在有界轮次内回到 Specialist 采集，补齐缺失的必需证据。"""
         metrics.inc("dynamic_graph_replan", "bounded")
         return {"node": "replan"}
 
     async def _resolve_conflict(self, state: DynamicState) -> DynamicState:
+        """证据冲突无法自动消解时弃权，避免模型在矛盾事实上下确定性结论。"""
         return {"node": "resolve_conflict", "terminal_state": "ABSTAIN", "stop_reason": "unresolved evidence conflict"}
 
     async def _diagnose(self, state: DynamicState) -> DynamicState:
+        """复用官方 DIAGNOSE，并按冲突/缺失证据压低置信度或标记弃权。"""
         artifact = await self._artifact(state)
         artifact = await self.legacy.run_stage("DIAGNOSE", artifact, callback_url="", callback_token="")
         diagnosis = artifact.diagnosis
@@ -288,14 +306,17 @@ class DynamicInvestigationGraph:
         return {"node": "diagnose", "diagnosis": diagnosis.model_dump(mode="json"), "terminal_state": terminal}
 
     async def _propose_action(self, state: DynamicState) -> DynamicState:
+        """若诊断提出写操作工具，则标记需要人工审批，否则直接完成。"""
         diagnosis = Diagnosis.model_validate(state["diagnosis"])
         return {"node": "propose_action", "requires_approval": bool(diagnosis.proposed_tool)}
 
     @staticmethod
     def _route_action(state: DynamicState) -> str:
+        """Primary 模式且需要写操作时进入审批门；Shadow 模式直接完成。"""
         return "approval_gate" if state.get("mode") == "primary" and state.get("requires_approval") else "complete"
 
     async def _approval_gate(self, state: DynamicState) -> DynamicState:
+        """中断图执行等待人工批准，确保写操作不会由 Agent 自行推进。"""
         metrics.inc("dynamic_graph_interrupt", "approval")
         decision = interrupt({
             "kind": "approval_required",
@@ -310,6 +331,7 @@ class DynamicInvestigationGraph:
         }
 
     async def _complete(self, state: DynamicState) -> DynamicState:
+        """收口动态调查并记录终态指标，供 Shadow 对比与质量门禁使用。"""
         terminal = state.get("terminal_state", "COMPLETE")
         if terminal == "RUNNING":
             terminal = "COMPLETE"
@@ -318,6 +340,7 @@ class DynamicInvestigationGraph:
 
 
 def compare_shadow(official: StageState, candidate: DynamicRunResult) -> ShadowComparison:
+    """比较官方图与动态图的根因、引用和置信度，用于 Shadow 质量评估。"""
     if official.diagnosis is None or candidate.artifact.diagnosis is None:
         raise ValueError("both official and candidate diagnoses are required")
     left, right = official.diagnosis, candidate.artifact.diagnosis

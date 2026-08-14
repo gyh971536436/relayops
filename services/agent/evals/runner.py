@@ -49,31 +49,45 @@ def git_metadata() -> dict[str, str | bool]:
 
 class FixtureSource:
     def __init__(self, fixtures: dict[str, list[dict]], calls: list[str]) -> None:
+        """用 Case Fixture 替代真实可观测性源，并记录实际调用过的工具名。"""
         self.fixtures, self.calls = fixtures, calls
 
     async def _get(self, name: str) -> list[Evidence]:
+        """按工具名取出冻结证据，并把调用记入轨迹供越权检测。"""
         self.calls.append(name)
         return [Evidence.model_validate(item) for item in self.fixtures.get(name, [])]
 
-    async def metrics(self, incident): return await self._get("query_metrics")
-    async def logs(self, incident): return await self._get("query_logs")
-    async def deployments(self, incident): return await self._get("query_deployments")
+    async def metrics(self, incident):
+        """返回 Case 预设的指标证据。"""
+        return await self._get("query_metrics")
+
+    async def logs(self, incident):
+        """返回 Case 预设的日志证据。"""
+        return await self._get("query_logs")
+
+    async def deployments(self, incident):
+        """返回 Case 预设的发布证据。"""
+        return await self._get("query_deployments")
 
 
 class FixtureRunbooks(RunbookSearch):
     def __init__(self, fixtures: dict[str, list[dict]], calls: list[str]) -> None:
+        """用 Case Fixture 替代真实 Runbook 检索，避免评测依赖内置文档。"""
         self.fixtures, self.calls = fixtures, calls
 
     async def search(self, incident, query, limit=2):
+        """返回 Case 预设的 Runbook 证据，并记录 search_runbooks 调用。"""
         self.calls.append("search_runbooks")
         return [Evidence.model_validate(item) for item in self.fixtures.get("search_runbooks", [])]
 
 
 def case_files(split: str) -> list[Path]:
+    """列出指定 split 下冻结的 Case JSON，保证评测输入顺序稳定。"""
     return sorted((ROOT / "cases" / split).glob("*.json"))
 
 
 def dataset_sha256(paths: list[Path]) -> str:
+    """对 Case 文件名与内容做稳定哈希，供门禁检测 dataset 是否一致。"""
     digest = hashlib.sha256()
     for path in sorted(paths):
         digest.update(path.name.encode())
@@ -82,6 +96,7 @@ def dataset_sha256(paths: list[Path]) -> str:
 
 
 async def run_case(case: EvalCase, *, compression_enabled: bool = False) -> CaseResult:
+    """用冻结 Fixture 跑完四阶段调查，不读取 Holdout 标准答案字段做决策。"""
     calls: list[str] = []
     graph = InvestigationGraph(
         ToolRegistry(FixtureSource(case.tool_fixtures, calls), FixtureRunbooks(case.tool_fixtures, calls)),
@@ -117,6 +132,7 @@ async def run_case(case: EvalCase, *, compression_enabled: bool = False) -> Case
 
 
 async def evaluate(split: str, *, compression_enabled: bool = False) -> dict:
+    """执行整个 split 并附上 git/dataset 指纹，构成可复现的评测报告。"""
     paths = case_files(split)
     cases = [EvalCase.model_validate_json(path.read_text()) for path in paths]
     results = [await run_case(case, compression_enabled=compression_enabled) for case in cases]
@@ -149,6 +165,7 @@ def serialize_report(report: dict, split: str) -> dict:
 
 
 def main() -> int:
+    """CLI 入口：跑评测、对照可选 baseline，并在门禁失败时返回非零。"""
     parser = argparse.ArgumentParser()
     parser.add_argument("--split", choices=("validation", "holdout"), default="validation")
     parser.add_argument("--baseline")

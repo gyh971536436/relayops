@@ -30,6 +30,7 @@ class DurableStageRunner:
         core: CoreClient,
         dynamic: DynamicInvestigationGraph | None = None,
     ) -> None:
+        """注入官方调查图、验证器与 Core 客户端；可选挂上 Shadow LangGraph。"""
         self.graph = graph
         self.verifier = verifier
         self.core = core
@@ -39,15 +40,18 @@ class DurableStageRunner:
             raise ValueError("durable worker supports AGENT_DYNAMIC_GRAPH_MODE=off|shadow; primary requires quality-gate promotion")
 
     def _remaining_seconds(self, lease: AgentTaskLease) -> float:
+        """计算任务 Deadline 剩余秒数，防止租约内执行越过事故调查时限。"""
         deadline = lease.task.deadline_at
         if deadline.tzinfo is None:
             deadline = deadline.replace(tzinfo=timezone.utc)
         return (deadline - datetime.now(timezone.utc)).total_seconds()
 
     def _callback_url(self, run_id: object) -> str:
+        """构造指向 Core 的步骤回调地址，用于把阶段进度写入持久化 Run。"""
         return f"{self.core.callback_base_url}/internal/v1/agent-runs/{run_id}/steps"
 
     async def execute(self, lease: AgentTaskLease, worker_id: str) -> None:
+        """按任务类型分发调查或验证，是 Worker 领取租约后的唯一执行入口。"""
         if self._remaining_seconds(lease) <= 0:
             raise DeadlineExceeded("agent run deadline exceeded before task execution")
         if lease.task.task_type == "INVESTIGATION":
@@ -59,6 +63,7 @@ class DurableStageRunner:
         raise ValueError(f"unsupported task type: {lease.task.task_type}")
 
     async def _investigate(self, lease: AgentTaskLease, worker_id: str) -> None:
+        """从 Checkpoint 恢复调查图，逐阶段执行并在每阶段后写入 Core Checkpoint。"""
         request = StartRunRequest.model_validate(lease.task.input)
         request = request.model_copy(update={
             "task_id": lease.task.task_id,
@@ -140,10 +145,12 @@ class DurableStageRunner:
         await self.core.complete(str(lease.task.task_id), worker_id, lease.task.fencing_token)
 
     async def close(self) -> None:
+        """关闭 Shadow LangGraph 的 SQLite Checkpointer，避免进程退出时泄漏连接。"""
         if self.dynamic is not None:
             await self.dynamic.saver.close()
 
     async def _verify(self, lease: AgentTaskLease, worker_id: str) -> None:
+        """执行只读恢复验证并写入 VERIFY Checkpoint，用于动作后的 SLO 确认。"""
         payload = dict(lease.task.input)
         payload.update({
             "callback_url": self._callback_url(lease.task.run_id),

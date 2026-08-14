@@ -15,6 +15,7 @@ const alertGroupColumns = `id,tenant_id,group_key,group_key_version,generation,s
 	alert_class,severity,title,alert_count,incident_id,inhibited_by_group_id,window_start,last_event_at,state_changed_at,
 	ready_at,next_update_at,next_repeat_at,version,created_at,updated_at`
 
+// scanAlertGroup 将查询行映射为 AlertGroup。关联、刷新就绪组和 Incident 详情查询共用它。
 func scanAlertGroup(row pgx.Row) (domain.AlertGroup, error) {
 	var group domain.AlertGroup
 	err := row.Scan(&group.ID, &group.TenantID, &group.GroupKey, &group.GroupKeyVersion, &group.Generation,
@@ -25,6 +26,7 @@ func scanAlertGroup(row pgx.Row) (domain.AlertGroup, error) {
 	return group, err
 }
 
+// correlateAlertTx 在租户+group_key 锁下把告警归入确定性分组，并记录关联决策。Projector 用它完成拓扑抑制、状态推进与房间更新事件。
 func correlateAlertTx(ctx context.Context, tx pgx.Tx, input domain.AlertEnvelopeV1, rawPolicy domain.CorrelationPolicy) (domain.AlertCorrelationResult, error) {
 	policy := correlation.NormalizePolicy(rawPolicy)
 	key := correlation.BuildGroupKey(input, policy)
@@ -151,6 +153,7 @@ func correlateAlertTx(ctx context.Context, tx pgx.Tx, input domain.AlertEnvelope
 	return domain.AlertCorrelationResult{Group: group, Decision: decision, Events: events}, nil
 }
 
+// findTopologyRootTx 沿服务依赖向上查找窗口内仍 FIRING 的上游 AlertGroup。新分组用它决定是否被拓扑抑制并挂到已有 Incident。
 func findTopologyRootTx(ctx context.Context, tx pgx.Tx, input domain.AlertEnvelopeV1, effectiveAt time.Time, window time.Duration) (string, string, error) {
 	var groupID string
 	var incidentID *string
@@ -179,6 +182,7 @@ func findTopologyRootTx(ctx context.Context, tx pgx.Tx, input domain.AlertEnvelo
 	return groupID, *incidentID, nil
 }
 
+// appendAlertGroupEventTx 向已挂接 Incident 的房间写入 AlertGroup 事件。关联更新、挂载和 repeat 都通过它进入房间时间线。
 func appendAlertGroupEventTx(ctx context.Context, tx pgx.Tx, group domain.AlertGroup, eventType string, decision domain.CorrelationDecision) (domain.RoomEvent, error) {
 	if group.IncidentID == nil {
 		return domain.RoomEvent{}, domain.ErrConflict
@@ -193,6 +197,7 @@ func appendAlertGroupEventTx(ctx context.Context, tx pgx.Tx, group domain.AlertG
 	return appendEventTx(ctx, tx, roomID, eventType, "SYSTEM", nil, nil, payload)
 }
 
+// scanCorrelationDecision 将查询行映射为 CorrelationDecision。写入决策与 Incident 详情列表共用它。
 func scanCorrelationDecision(row pgx.Row) (domain.CorrelationDecision, error) {
 	var decision domain.CorrelationDecision
 	err := row.Scan(&decision.ID, &decision.AlertEventID, &decision.AlertGroupID, &decision.IncidentID,
@@ -201,6 +206,7 @@ func scanCorrelationDecision(row pgx.Row) (domain.CorrelationDecision, error) {
 	return decision, err
 }
 
+// strongerSeverity 取更严重的 SEV 级别。同一 AlertGroup 收到更高优先级告警时用它抬升展示严重度。
 func strongerSeverity(first, second string) string {
 	rank := map[string]int{"SEV1": 1, "SEV2": 2, "SEV3": 3, "SEV4": 4}
 	if rank[second] < rank[first] {
@@ -360,6 +366,7 @@ func (s *Store) ListIncidentAlertGroups(ctx context.Context, userID, incidentID 
 	return details, nil
 }
 
+// prefixedAlertGroupColumns 为带表别名的 AlertGroup 查询生成列清单。ListIncidentAlertGroups 用它避免 JOIN 后列名冲突。
 func prefixedAlertGroupColumns(alias string) string {
 	return alias + `.id,` + alias + `.tenant_id,` + alias + `.group_key,` + alias + `.group_key_version,` + alias + `.generation,` +
 		alias + `.state,` + alias + `.service_name,` + alias + `.environment,` + alias + `.region,` + alias + `.alert_class,` +
@@ -368,6 +375,7 @@ func prefixedAlertGroupColumns(alias string) string {
 		alias + `.next_update_at,` + alias + `.next_repeat_at,` + alias + `.version,` + alias + `.created_at,` + alias + `.updated_at`
 }
 
+// listAlertGroupMembers 列出某 AlertGroup 下的告警成员。Incident 关联详情用它展示组内每条告警。
 func (s *Store) listAlertGroupMembers(ctx context.Context, groupID string) ([]domain.AlertGroupMember, error) {
 	rows, err := s.pool.Query(ctx, `SELECT alert_group_id,alert_event_id,status,effective_at,created_at
 		FROM alert_group_members WHERE alert_group_id=$1 ORDER BY effective_at,alert_event_id`, groupID)
@@ -386,6 +394,7 @@ func (s *Store) listAlertGroupMembers(ctx context.Context, groupID string) ([]do
 	return items, rows.Err()
 }
 
+// listCorrelationDecisions 列出某 AlertGroup 的关联决策。Incident 详情用它解释为何告警被分到该组或被拓扑抑制。
 func (s *Store) listCorrelationDecisions(ctx context.Context, groupID string) ([]domain.CorrelationDecision, error) {
 	rows, err := s.pool.Query(ctx, `SELECT id,alert_event_id,alert_group_id,incident_id,decision_type,strategy_version,
 		decision_hash,confidence,reason,features_json,created_at FROM correlation_decisions

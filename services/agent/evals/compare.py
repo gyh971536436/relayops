@@ -18,10 +18,12 @@ _METRIC_FIELDS = (
 
 
 def _metrics(report: dict[str, Any]) -> dict[str, Any]:
+    """取出报告的 overall 指标，供 baseline/candidate 差值计算。"""
     return report.get("metrics", {}).get("overall", {})
 
 
 def _cases(report: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    """按 case_id 索引 Case 结果，兼容 Pydantic 对象与已序列化字典。"""
     normalized: dict[str, dict[str, Any]] = {}
     for raw in report.get("results", []):
         item = raw.model_dump(mode="json") if hasattr(raw, "model_dump") else dict(raw)

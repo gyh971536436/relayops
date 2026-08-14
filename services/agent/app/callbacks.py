@@ -9,12 +9,14 @@ from .models import StartRunRequest, StepEvent
 
 class CallbackSink:
     def __init__(self, request: StartRunRequest) -> None:
+        """从调查请求取出回调地址与 fencing token，绑定到该 Run 的步骤上报。"""
         self.request = request
         self.url = request.callback_url
         self.token = request.callback_token
         self.required = request.callback_required
 
     async def emit(self, event: StepEvent) -> None:
+        """把步骤事件 POST 到 Core；持久化任务要求回调成功，否则禁止推进 Checkpoint。"""
         if not self.url:
             return
         headers = {"X-RelayOps-Internal-Token": self.token or ""}

@@ -13,6 +13,7 @@ from .repository import MemoryRunRepository
 class AgentRuntime:
     """负责启动、等待、查询和持久化 Agent 调查。"""
     def __init__(self, graph: InvestigationGraph, repository: MemoryRunRepository) -> None:
+        """绑定调查图与内存 Repository，管理非持久化演示 Run 的生命周期。"""
         self.graph = graph
         self.repository = repository
         self._tasks: dict[UUID, asyncio.Task[None]] = {}
@@ -32,6 +33,7 @@ class AgentRuntime:
             return task
 
     def _discard(self, run_id: UUID, task: asyncio.Task[None]) -> None:
+        """执行协程结束后从登记表移除，避免关闭时误取消已完成任务。"""
         if self._tasks.get(run_id) is task:
             self._tasks.pop(run_id, None)
 

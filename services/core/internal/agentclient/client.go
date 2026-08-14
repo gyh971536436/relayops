@@ -19,11 +19,13 @@ type Client struct {
 	http                            *http.Client
 }
 
+// New 创建带超时的 Agent Runtime HTTP 客户端。
 func New(baseURL, callbackBaseURL, token string) *Client {
 	transport := &http.Transport{Proxy: http.ProxyFromEnvironment, DialContext: (&net.Dialer{Timeout: 3 * time.Second, KeepAlive: 30 * time.Second}).DialContext, MaxIdleConns: 100, MaxIdleConnsPerHost: 20, IdleConnTimeout: 90 * time.Second, TLSHandshakeTimeout: 3 * time.Second, ForceAttemptHTTP2: true}
 	return &Client{baseURL: strings.TrimRight(baseURL, "/"), callbackBaseURL: strings.TrimRight(callbackBaseURL, "/"), token: token, http: &http.Client{Timeout: 5 * time.Second, Transport: transport}}
 }
 
+// Start 请求 Runtime 启动一次 Agent Run，并登记回调 Core 的步骤接口。
 func (c *Client) Start(ctx context.Context, run domain.AgentRun, incident domain.Incident) error {
 	body := map[string]any{
 		"run_id":       run.ID,
@@ -48,6 +50,7 @@ func (c *Client) Start(ctx context.Context, run domain.AgentRun, incident domain
 	return nil
 }
 
+// Verify 请求 Runtime 对已执行工具做验证，结果同样回调 Core。
 func (c *Client) Verify(ctx context.Context, run domain.AgentRun, incident domain.Incident, toolCallID string) error {
 	body := map[string]any{
 		"run_id": run.ID, "tool_call_id": toolCallID,

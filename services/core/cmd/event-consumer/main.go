@@ -14,6 +14,7 @@ import (
 	"github.com/relayops/relayops/services/core/internal/storage"
 )
 
+// main 启动房间事件消费进程：把 Kafka 中的 RoomEvent 投影到 PostgreSQL 读模型。
 func main() {
 	if len(os.Args) > 1 && os.Args[1] == "healthcheck" {
 		healthcheck()
@@ -57,6 +58,7 @@ func main() {
 	}
 }
 
+// healthcheck 检查 event-consumer 心跳是否新鲜，供容器探针判断投影循环是否存活。
 func healthcheck() {
 	cfg, err := config.Load()
 	if err != nil {

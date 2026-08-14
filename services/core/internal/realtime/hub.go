@@ -85,6 +85,7 @@ func (h *Hub) Publish(event domain.RoomEvent) {
 // PublishRemote 投递其他实例收到的事件，但不再次广播，避免形成回环。
 func (h *Hub) PublishRemote(event domain.RoomEvent) { h.publishLocal(event) }
 
+// publishLocal 向本房间订阅者非阻塞投递；队列满则踢掉慢客户端以保护其他连接。
 func (h *Hub) publishLocal(event domain.RoomEvent) {
 	h.mu.RLock()
 	room := h.rooms[event.RoomID]
@@ -103,6 +104,7 @@ func (h *Hub) publishLocal(event domain.RoomEvent) {
 	}
 }
 
+// Count 返回房间当前订阅数，便于观测扇出规模。
 func (h *Hub) Count(roomID string) int {
 	h.mu.RLock()
 	defer h.mu.RUnlock()

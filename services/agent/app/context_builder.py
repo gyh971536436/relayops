@@ -31,6 +31,7 @@ class ContextBuilder:
         missing_required_evidence: list[str],
         budget: ContextBudget,
     ) -> ContextSnapshot:
+        """按优先级与预算挑选证据生成 Shadow Context，P0 超预算时标记 overflow 而不删除。"""
         evidence_list = sorted(evidence, key=lambda item: item.evidence_id)
         required_types = {item.lower() for item in manifest.required_evidence_types}
         conflict_evidence_ids = {evidence_id for conflict in conflicts for evidence_id in conflict.evidence_ids}
@@ -110,6 +111,7 @@ class ContextBuilder:
 
     @staticmethod
     def _to_candidate(item: Evidence, required_types: set[str], conflict: bool) -> ContextEvidence:
+        """把账本证据转成带优先级的 Context 条目，冲突与必需类型永远是 P0。"""
         source_type = item.source_type.upper()
         required = source_type.lower() in required_types
         if conflict:
@@ -147,6 +149,7 @@ class ContextBuilder:
         omitted: list[str],
         budget: ContextBudget,
     ) -> tuple[int, int]:
+        """用稳定 JSON 估算整个快照的 Token/字符数，供预算裁剪比较。"""
         payload = {
             "version": "v1",
             "incident": incident.model_dump(mode="json"),

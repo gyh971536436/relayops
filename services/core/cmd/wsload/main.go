@@ -16,6 +16,7 @@ import (
 	"github.com/gorilla/websocket"
 )
 
+// main 建立指定数量的 WebSocket 连接并统计收包，用于本地验证扇出、重连和慢消费者行为。
 func main() {
 	base := flag.String("base", "ws://localhost:8080/ws", "WebSocket endpoint")
 	token := flag.String("token", "", "access token")

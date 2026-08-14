@@ -13,6 +13,7 @@ import (
 // 因此本地测试可以使用 Fake，不必启动 Redpanda。
 type KafkaPublisher struct{ writer *kafka.Writer }
 
+// NewKafkaPublisher 创建同步、全副本确认的 Kafka Writer，作为 Outbox 的生产适配器。
 func NewKafkaPublisher(brokers []string) *KafkaPublisher {
 	return &KafkaPublisher{writer: &kafka.Writer{
 		Addr:         kafka.TCP(brokers...),
@@ -22,6 +23,7 @@ func NewKafkaPublisher(brokers []string) *KafkaPublisher {
 	}}
 }
 
+// Publish 把 Outbox 消息序列化后写入目标 Topic，完成事务后的最终投递。
 func (p *KafkaPublisher) Publish(ctx context.Context, item storage.OutboxMessage) error {
 	body, err := json.Marshal(item)
 	if err != nil {
@@ -30,4 +32,5 @@ func (p *KafkaPublisher) Publish(ctx context.Context, item storage.OutboxMessage
 	return p.writer.WriteMessages(ctx, kafka.Message{Topic: item.Topic, Key: []byte(item.Key), Value: body})
 }
 
+// Close 关闭底层 Writer，进程退出时释放 Kafka 连接。
 func (p *KafkaPublisher) Close() error { return p.writer.Close() }

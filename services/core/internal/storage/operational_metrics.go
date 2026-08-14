@@ -6,6 +6,7 @@ import (
 	"fmt"
 )
 
+// PrometheusSnapshot 聚合 Outbox、Agent Task、执行任务、告警流水与连接池积压为 Prometheus 文本。Core /metrics 用它暴露运维 Gauge。
 func (s *Store) PrometheusSnapshot(ctx context.Context) (string, error) {
 	var outbox, agentPending, agentDead, executionPending, executionUnknown int64
 	var alertReceived, alertNormalized, alertProjected, alertFailed int64

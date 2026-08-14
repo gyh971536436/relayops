@@ -97,11 +97,13 @@ func (s *Store) ClaimOutbox(ctx context.Context, worker string, limit int, lease
 	return items, nil
 }
 
+// MarkOutboxPublished 在当前 Worker 仍持有租约时把消息标为 PUBLISHED。Relay 成功投递 Kafka 后用它避免重复发布。
 func (s *Store) MarkOutboxPublished(ctx context.Context, worker, id string) error {
 	_, err := s.pool.Exec(ctx, `UPDATE outbox_messages SET status='PUBLISHED', published_at=now(), locked_by=NULL, locked_at=NULL WHERE id=$1 AND locked_by=$2`, id, worker)
 	return err
 }
 
+// MarkOutboxRetry 在持有租约时按指数退避重试或标 DEAD。Relay 发布失败后用它保证房间事件最终可恢复，同时限制重试风暴。
 func (s *Store) MarkOutboxRetry(ctx context.Context, worker, id string, cause error, maxAttempts int) error {
 	if maxAttempts < 1 {
 		maxAttempts = 8

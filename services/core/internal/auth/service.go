@@ -45,10 +45,12 @@ type Claims struct {
 	jwt.RegisteredClaims
 }
 
+// New 构造认证服务，绑定用户仓储、JWT 密钥与令牌 TTL。
 func New(repo Repository, secret string, accessTTL, refreshTTL time.Duration) *Service {
 	return &Service{repo: repo, secret: []byte(secret), accessTTL: accessTTL, refreshTTL: refreshTTL, now: time.Now}
 }
 
+// Login 校验邮箱密码并签发 Access/Refresh Token。
 func (s *Service) Login(ctx context.Context, email, password string) (Tokens, error) {
 	user, err := s.repo.FindUserByEmail(ctx, strings.ToLower(strings.TrimSpace(email)))
 	if err != nil || bcrypt.CompareHashAndPassword([]byte(user.PasswordHash), []byte(password)) != nil {
@@ -57,6 +59,7 @@ func (s *Service) Login(ctx context.Context, email, password string) (Tokens, er
 	return s.issue(ctx, user, nil)
 }
 
+// Refresh 轮换 Refresh Token 并签发新的 Access Token，防止令牌重放。
 func (s *Service) Refresh(ctx context.Context, refreshToken string) (Tokens, error) {
 	oldHash := hashToken(refreshToken)
 	plain, newHash, err := newRefreshToken()
@@ -71,6 +74,7 @@ func (s *Service) Refresh(ctx context.Context, refreshToken string) (Tokens, err
 	return s.issue(ctx, user, &plain)
 }
 
+// ParseAccessToken 校验 JWT Access Token 并还原用户身份，供 HTTP 鉴权中间件使用。
 func (s *Service) ParseAccessToken(raw string) (domain.User, error) {
 	claims := &Claims{}
 	token, err := jwt.ParseWithClaims(raw, claims, func(token *jwt.Token) (any, error) {
@@ -85,6 +89,7 @@ func (s *Service) ParseAccessToken(raw string) (domain.User, error) {
 	return domain.User{ID: claims.Subject, Email: claims.Email, DisplayName: claims.DisplayName, SystemRole: claims.SystemRole}, nil
 }
 
+// issue 签发 Access Token，并在需要时生成/持久化 Refresh Token。
 func (s *Service) issue(ctx context.Context, user domain.User, suppliedRefresh *string) (Tokens, error) {
 	now := s.now()
 	expires := now.Add(s.accessTTL)
@@ -116,6 +121,7 @@ func (s *Service) issue(ctx context.Context, user domain.User, suppliedRefresh *
 	return Tokens{AccessToken: access, RefreshToken: refresh, ExpiresAt: expires, User: user}, nil
 }
 
+// newRefreshToken 生成随机 Refresh Token 及其哈希，明文只发给客户端。
 func newRefreshToken() (string, []byte, error) {
 	buffer := make([]byte, 32)
 	if _, err := rand.Read(buffer); err != nil {
@@ -125,6 +131,7 @@ func newRefreshToken() (string, []byte, error) {
 	return plain, hashToken(plain), nil
 }
 
+// hashToken 对 Refresh Token 做 SHA-256，数据库只存哈希。
 func hashToken(value string) []byte {
 	hash := sha256.Sum256([]byte(value))
 	return hash[:]

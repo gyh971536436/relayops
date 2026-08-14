@@ -30,6 +30,7 @@ class SQLiteCheckpointSaver(BaseCheckpointSaver):
     """只实现异步图执行所需接口，使用 typed serializer 避免 pickle。"""
 
     def __init__(self, path: str | Path) -> None:
+        """打开或创建 SQLite 库，仅保存 LangGraph 恢复状态与独立 Artifact。"""
         super().__init__()
         self.path = str(path)
         Path(self.path).parent.mkdir(parents=True, exist_ok=True)
@@ -40,6 +41,7 @@ class SQLiteCheckpointSaver(BaseCheckpointSaver):
         self._setup()
 
     def _setup(self) -> None:
+        """创建 checkpoint/blob/write/artifact 表，把图恢复与业务 Artifact 分开存储。"""
         self._connection.executescript("""
         CREATE TABLE IF NOT EXISTS graph_checkpoints(
           thread_id TEXT NOT NULL,checkpoint_ns TEXT NOT NULL,checkpoint_id TEXT NOT NULL,
@@ -62,11 +64,13 @@ class SQLiteCheckpointSaver(BaseCheckpointSaver):
 
     @staticmethod
     def _scope(config: RunnableConfig) -> tuple[str, str, str | None]:
+        """从 LangGraph config 取出 thread_id、命名空间和 checkpoint_id。"""
         values = config["configurable"]
         return str(values["thread_id"]), str(values.get("checkpoint_ns", "")), get_checkpoint_id(config)
 
     @staticmethod
     def _version(value: Any) -> str:
+        """把 Channel 版本序列化为稳定 JSON 字符串，作为 blob 主键的一部分。"""
         return json.dumps(value, sort_keys=True, default=str)
 
     async def aput(
@@ -76,6 +80,7 @@ class SQLiteCheckpointSaver(BaseCheckpointSaver):
         metadata: CheckpointMetadata,
         new_versions: ChannelVersions,
     ) -> RunnableConfig:
+        """持久化一次图 Checkpoint 及其 Channel 值，供动态调查中断后恢复。"""
         thread_id, namespace, parent_id = self._scope(config)
         copied = checkpoint.copy()
         values = copied.pop("channel_values", {})
@@ -102,6 +107,7 @@ class SQLiteCheckpointSaver(BaseCheckpointSaver):
         task_id: str,
         task_path: str = "",
     ) -> None:
+        """写入节点 pending writes，支持 LangGraph 在中断点重放未提交的副作用。"""
         thread_id, namespace, checkpoint_id = self._scope(config)
         if checkpoint_id is None:
             raise ValueError("checkpoint_id is required for pending writes")
@@ -117,6 +123,7 @@ class SQLiteCheckpointSaver(BaseCheckpointSaver):
             self._connection.commit()
 
     async def aget_tuple(self, config: RunnableConfig) -> CheckpointTuple | None:
+        """读取指定或最新 Checkpoint，供 resume 与 Shadow 结果组装。"""
         thread_id, namespace, checkpoint_id = self._scope(config)
         async with self._lock:
             if checkpoint_id:
@@ -136,6 +143,7 @@ class SQLiteCheckpointSaver(BaseCheckpointSaver):
             return self._tuple(thread_id, namespace, row)
 
     def _tuple(self, thread_id: str, namespace: str, row: tuple[Any, ...]) -> CheckpointTuple:
+        """把 SQLite 行还原为 LangGraph CheckpointTuple，包含 Channel 值与 pending writes。"""
         checkpoint_id, parent_id, checkpoint_type, checkpoint_blob, metadata_type, metadata_blob = row
         checkpoint = self.serde.loads_typed((checkpoint_type, checkpoint_blob))
         channel_values: dict[str, Any] = {}
@@ -173,6 +181,7 @@ class SQLiteCheckpointSaver(BaseCheckpointSaver):
         before: RunnableConfig | None = None,
         limit: int | None = None,
     ) -> AsyncIterator[CheckpointTuple]:
+        """列出某 thread 的历史 Checkpoint，供调试动态图恢复链。"""
         if config is None:
             return
         thread_id, namespace, _ = self._scope(config)
@@ -196,6 +205,7 @@ class SQLiteCheckpointSaver(BaseCheckpointSaver):
             yield item
 
     async def save_artifact(self, thread_id: str, state: dict[str, Any]) -> None:
+        """把 StageState 业务产物写入独立 Artifact 表，不混入 LangGraph Channel。"""
         body = json.dumps(state, ensure_ascii=False, sort_keys=True, separators=(",", ":"), default=str)
         async with self._lock:
             self._connection.execute(
@@ -206,10 +216,12 @@ class SQLiteCheckpointSaver(BaseCheckpointSaver):
             self._connection.commit()
 
     async def load_artifact(self, thread_id: str) -> dict[str, Any] | None:
+        """读取该调查的 StageState Artifact，供动态图节点复用官方阶段产物。"""
         async with self._lock:
             row = self._connection.execute("SELECT state_json FROM graph_artifacts WHERE thread_id=?", (thread_id,)).fetchone()
         return json.loads(row[0]) if row else None
 
     async def close(self) -> None:
+        """关闭 SQLite 连接，供 Worker 与评测进程退出时回收。"""
         async with self._lock:
             self._connection.close()

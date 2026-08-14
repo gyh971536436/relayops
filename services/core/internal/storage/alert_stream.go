@@ -151,6 +151,7 @@ func (s *Store) ProjectNormalizedAlert(ctx context.Context, consumer, commanderI
 	return result, true, nil
 }
 
+// beginInboxTx 在事务内尝试插入 Inbox 记录。Normalize/Project 用它做消费者去重，重复消息直接提交空事务。
 func beginInboxTx(ctx context.Context, tx pgx.Tx, consumer, eventID string) (bool, error) {
 	var inserted bool
 	err := tx.QueryRow(ctx, `INSERT INTO inbox_messages(consumer_name,event_id) VALUES($1,$2)
@@ -161,6 +162,7 @@ func beginInboxTx(ctx context.Context, tx pgx.Tx, consumer, eventID string) (boo
 	return inserted, err
 }
 
+// MarkAlertEventFailed 将仍处于 RECEIVED/NORMALIZED 的告警事件标为 FAILED。Normalizer/Projector 处理失败时用它留下 last_error，便于运维排查。
 func (s *Store) MarkAlertEventFailed(ctx context.Context, eventID string, cause error) error {
 	if eventID == "" || cause == nil {
 		return nil

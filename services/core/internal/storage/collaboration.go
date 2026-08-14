@@ -12,6 +12,7 @@ import (
 
 const participantColumns = `p.incident_id,p.user_id,u.email,u.display_name,p.role,p.source,p.invited_by,p.joined_at,p.updated_at`
 
+// validParticipantRole 判断角色是否属于 COMMANDER/RESPONDER/OBSERVER。成员变更接口用它拒绝非法角色。
 func validParticipantRole(role string) bool {
 	return role == "COMMANDER" || role == "RESPONDER" || role == "OBSERVER"
 }
@@ -176,6 +177,7 @@ func assignIncidentTx(ctx context.Context, tx pgx.Tx, tenantID string, incident 
 	return appendEventTx(ctx, tx, incident.RoomID, "incident.routed", "SYSTEM", nil, nil, payload)
 }
 
+// addTeamParticipantsTx 把团队在岗成员写入 Incident 参与者与房间成员。路由和升级路径用它一次性授权整队进入作战房间。
 func addTeamParticipantsTx(ctx context.Context, tx pgx.Tx, incidentID, roomID, teamID string) error {
 	rows, err := tx.Query(ctx, `SELECT user_id,role FROM team_members WHERE team_id=$1 AND active ORDER BY user_id`, teamID)
 	if err != nil {
@@ -207,6 +209,7 @@ func addTeamParticipantsTx(ctx context.Context, tx pgx.Tx, incidentID, roomID, t
 	return nil
 }
 
+// upsertParticipantTx 幂等写入 Incident 参与者并同步房间成员。创建者与 Commander 角色不会被后续路由降级。
 func upsertParticipantTx(ctx context.Context, tx pgx.Tx, incidentID, roomID, userID, role, source string, invitedBy *string) error {
 	_, err := tx.Exec(ctx, `INSERT INTO incident_participants(incident_id,user_id,role,source,invited_by)
 		VALUES($1,$2,$3,$4,$5) ON CONFLICT(incident_id,user_id) DO UPDATE SET
@@ -225,12 +228,14 @@ func upsertParticipantTx(ctx context.Context, tx pgx.Tx, incidentID, roomID, use
 	return err
 }
 
+// scanParticipant 将查询行映射为 IncidentParticipant。协作查询与成员变更后回读共用它。
 func scanParticipant(row pgx.Row) (domain.IncidentParticipant, error) {
 	var p domain.IncidentParticipant
 	err := row.Scan(&p.IncidentID, &p.UserID, &p.Email, &p.DisplayName, &p.Role, &p.Source, &p.InvitedBy, &p.JoinedAt, &p.UpdatedAt)
 	return p, err
 }
 
+// GetIncidentCollaboration 返回房间成员可见的归属团队、参与者与 Agent 席位。前端用它展示谁在负责这次 Incident。
 func (s *Store) GetIncidentCollaboration(ctx context.Context, userID, incidentID string) (domain.IncidentCollaboration, error) {
 	var result domain.IncidentCollaboration
 	err := s.pool.QueryRow(ctx, `SELECT a.incident_id,a.tenant_id,a.owner_team_id,t.slug,t.display_name,a.routing_rule_id,a.routing_reason,a.assigned_at
@@ -282,6 +287,7 @@ func participantActorRoleTx(ctx context.Context, tx pgx.Tx, incidentID string, a
 	return roomID, role, translate(err)
 }
 
+// AddParticipant 由管理员或 Commander 邀请成员进入 Incident，并写入房间事件。被邀请者随即获得房间访问权。
 func (s *Store) AddParticipant(ctx context.Context, actor domain.User, incidentID string, input domain.ParticipantInput) (domain.IncidentParticipant, domain.RoomEvent, error) {
 	input.Role = strings.ToUpper(strings.TrimSpace(input.Role))
 	if input.UserID == "" || !validParticipantRole(input.Role) {
@@ -314,6 +320,7 @@ func (s *Store) AddParticipant(ctx context.Context, actor domain.User, incidentI
 	return participant, event, nil
 }
 
+// UpdateParticipantRole 变更成员角色并同步房间权限，禁止降级最后一名 Commander。协作面板用它调整指挥/响应/观察分工。
 func (s *Store) UpdateParticipantRole(ctx context.Context, actor domain.User, incidentID, userID, role string) (domain.IncidentParticipant, domain.RoomEvent, error) {
 	role = strings.ToUpper(strings.TrimSpace(role))
 	if !validParticipantRole(role) {
@@ -367,6 +374,7 @@ func (s *Store) UpdateParticipantRole(ctx context.Context, actor domain.User, in
 	return participant, event, nil
 }
 
+// RemoveParticipant 移除 Incident 参与者与房间成员，禁止移除最后一名 Commander。协作面板用它回收访问权。
 func (s *Store) RemoveParticipant(ctx context.Context, actor domain.User, incidentID, userID string) (domain.RoomEvent, error) {
 	tx, err := s.pool.BeginTx(ctx, pgx.TxOptions{})
 	if err != nil {

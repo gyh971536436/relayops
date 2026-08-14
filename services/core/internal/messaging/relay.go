@@ -27,7 +27,7 @@ type Relay struct {
 	MaxAttempts int
 }
 
-// RunOnce 保持短小且确定性，便于单元测试；长驻进程可以通过 Ticker 周期调用。
+// RunOnce 领取一批 Outbox 并尝试发布：失败记重试，成功标记已发布。短小确定性便于测试，长驻进程用 Ticker 周期调用。
 func (r Relay) RunOnce(ctx context.Context) (published, retried int, err error) {
 	items, err := r.Repo.ClaimOutbox(ctx, r.Worker, r.BatchSize, r.Lease)
 	if err != nil {

@@ -46,6 +46,7 @@ type Stats struct {
 	Received, Processed, Duplicates, Retried, Dead atomic.Uint64
 }
 
+// Snapshot 导出当前计数快照，供心跳与运维观察流水线吞吐。
 func (s *Stats) Snapshot() map[string]any {
 	return map[string]any{"received": s.Received.Load(), "processed": s.Processed.Load(),
 		"duplicates": s.Duplicates.Load(), "retried": s.Retried.Load(), "dead": s.Dead.Load()}
@@ -69,6 +70,7 @@ type Consumer struct {
 	stats      Stats
 }
 
+// New 组装 Raw 标准化与 Normalized 投影两条流水线的 Reader/Writer。
 func New(repo Repository, publisher EventPublisher, options Options, logger *slog.Logger) *Consumer {
 	if options.RawTopic == "" {
 		options.RawTopic = "alerts.raw.v1"
@@ -94,9 +96,11 @@ func New(repo Repository, publisher EventPublisher, options Options, logger *slo
 	if options.FlushInterval <= 0 {
 		options.FlushInterval = time.Second
 	}
+	// reader 按 Topic/Group 创建手动提交的 Kafka Reader。
 	reader := func(topic, group string) *kafka.Reader {
 		return kafka.NewReader(kafka.ReaderConfig{Brokers: options.Brokers, Topic: topic, GroupID: group, MinBytes: 1, MaxBytes: 10e6, CommitInterval: 0})
 	}
+	// writer 创建全副本确认的 Kafka Writer。
 	writer := func(topic string) *kafka.Writer {
 		return kafka.NewWriter(kafka.WriterConfig{Brokers: options.Brokers, Topic: topic, Balancer: &kafka.Hash{}, RequiredAcks: int(kafka.RequireAll)})
 	}
@@ -109,8 +113,10 @@ func New(repo Repository, publisher EventPublisher, options Options, logger *slo
 	}
 }
 
+// Stats 返回消费统计快照，供心跳上报。
 func (c *Consumer) Stats() map[string]any { return c.stats.Snapshot() }
 
+// Close 关闭两条流水线的 Kafka 客户端，进程退出时释放连接。
 func (c *Consumer) Close() error {
 	var result error
 	for _, item := range c.pipelines {
@@ -126,6 +132,7 @@ func (c *Consumer) Close() error {
 	return result
 }
 
+// Run 并行消费各流水线的主/重试 Topic，并启动到期分组刷新循环。
 func (c *Consumer) Run(ctx context.Context) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
@@ -156,6 +163,7 @@ func (c *Consumer) Run(ctx context.Context) error {
 	}
 }
 
+// flushLoop 周期性刷出已到期的告警分组并发布房间事件，推进 group_wait 后的 Incident 投影。
 func (c *Consumer) flushLoop(ctx context.Context) {
 	ticker := time.NewTicker(c.options.FlushInterval)
 	defer ticker.Stop()
@@ -180,6 +188,7 @@ func (c *Consumer) flushLoop(ctx context.Context) {
 	}
 }
 
+// consume 循环拉取消息并交给 handle。
 func (c *Consumer) consume(ctx context.Context, flow *pipeline, reader *kafka.Reader) error {
 	for {
 		message, err := reader.FetchMessage(ctx)
@@ -192,6 +201,7 @@ func (c *Consumer) consume(ctx context.Context, flow *pipeline, reader *kafka.Re
 	}
 }
 
+// handle 等待重试窗口后处理消息；成功提交 Offset，失败转发 Retry/DLQ。
 func (c *Consumer) handle(ctx context.Context, flow *pipeline, reader *kafka.Reader, message kafka.Message) error {
 	c.stats.Received.Add(1)
 	if wait := retryWait(message.Headers, time.Now()); wait > 0 {
@@ -227,6 +237,7 @@ func (c *Consumer) handle(ctx context.Context, flow *pipeline, reader *kafka.Rea
 	return c.forwardAndCommit(ctx, flow, reader, message, err, false)
 }
 
+// process 按 stage 把信封交给标准化或 Incident 投影，并发布产生的房间事件。
 func (c *Consumer) process(ctx context.Context, stage string, item storage.OutboxMessage) (bool, error) {
 	var envelope domain.AlertEnvelopeV1
 	if err := json.Unmarshal(item.Payload, &envelope); err != nil {
@@ -260,6 +271,7 @@ func (c *Consumer) process(ctx context.Context, stage string, item storage.Outbo
 	}
 }
 
+// forwardAndCommit 把失败消息写入 Retry/DLQ（含退避截止时间）后再提交 Offset。
 func (c *Consumer) forwardAndCommit(ctx context.Context, flow *pipeline, reader *kafka.Reader, message kafka.Message, cause error, dead bool) error {
 	headers := append([]kafka.Header(nil), message.Headers...)
 	headers = append(headers, kafka.Header{Key: "x-consumer-error", Value: []byte(cause.Error())}, kafka.Header{Key: "x-alert-stage", Value: []byte(flow.stage)})
@@ -281,6 +293,7 @@ func (c *Consumer) forwardAndCommit(ctx context.Context, flow *pipeline, reader 
 	return reader.CommitMessages(ctx, message)
 }
 
+// retryCount 取消息头中最大重试次数，决定继续重试还是进入 DLQ。
 func retryCount(headers []kafka.Header) int {
 	value := 0
 	for _, header := range headers {
@@ -294,6 +307,7 @@ func retryCount(headers []kafka.Header) int {
 	return value
 }
 
+// retryWait 根据 x-not-before 头计算还需等待的退避时间，避免立即打爆下游。
 func retryWait(headers []kafka.Header, now time.Time) time.Duration {
 	var notBefore int64
 	for _, header := range headers {

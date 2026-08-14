@@ -12,6 +12,7 @@ import (
 
 const rollbackTool = "rollback_demo_deployment"
 
+// scanRemediation 将 ToolCall+Approval 联表行映射为 Remediation。提案、查询与审批回读共用它。
 func scanRemediation(row pgx.Row) (domain.Remediation, error) {
 	var value domain.Remediation
 	err := row.Scan(
@@ -31,6 +32,7 @@ const remediationColumns = `SELECT tc.id,tc.agent_run_id,tc.incident_id,tc.tool_
 	tc.created_at,tc.updated_at,a.id,a.tool_call_id,a.status,a.requested_by,a.decided_by,a.reason,a.expires_at,
 	a.decided_at,a.version,a.created_at,a.updated_at FROM tool_calls tc JOIN approvals a ON a.tool_call_id=tc.id`
 
+// CreateRemediationProposal 按幂等键提出 L3 回滚 ToolCall 并创建待审批单。诊断完成后 Agent 用它把修复动作送进房间等待人工批准。
 func (s *Store) CreateRemediationProposal(ctx context.Context, runID string) (domain.Remediation, []domain.RoomEvent, bool, error) {
 	tx, err := s.pool.BeginTx(ctx, pgx.TxOptions{})
 	if err != nil {
@@ -89,12 +91,14 @@ func (s *Store) CreateRemediationProposal(ctx context.Context, runID string) (do
 	return value, events, created, nil
 }
 
+// GetLatestRemediation 返回房间成员可见的最新修复提案。前端用它展示审批状态与工具参数。
 func (s *Store) GetLatestRemediation(ctx context.Context, userID, incidentID string) (domain.Remediation, error) {
 	value, err := scanRemediation(s.pool.QueryRow(ctx, remediationColumns+` JOIN rooms r ON r.incident_id=tc.incident_id
 		JOIN room_members rm ON rm.room_id=r.id WHERE tc.incident_id=$1 AND rm.user_id=$2 ORDER BY tc.created_at DESC LIMIT 1`, incidentID, userID))
 	return value, translate(err)
 }
 
+// DecideApproval 在版本检查与角色授权下批准或拒绝修复提案。批准后排队 ExecutionTask，拒绝则把 Agent Run 标 PARTIAL。
 func (s *Store) DecideApproval(ctx context.Context, userID, approvalID string, input domain.ApprovalDecisionInput) (domain.Remediation, []domain.RoomEvent, error) {
 	decision := strings.ToUpper(input.Decision)
 	if decision != "APPROVED" && decision != "REJECTED" {

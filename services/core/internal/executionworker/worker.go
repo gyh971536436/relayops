@@ -43,6 +43,7 @@ func RunWithOptions(ctx context.Context, store *storage.Store, client *executorc
 	if options.HeartbeatInterval < time.Second {
 		options.HeartbeatInterval = 10 * time.Second
 	}
+	// heartbeat 写入 execution-worker 心跳，与任务轮询解耦以免慢调用造成假死。
 	heartbeat := func() {
 		heartbeatCtx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 		defer cancel()

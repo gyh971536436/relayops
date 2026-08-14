@@ -28,10 +28,12 @@ class GeneratedStorm:
 
 
 def _stable_hex(seed: int, value: str, length: int) -> str:
+    """由 seed 与逻辑 ID 生成稳定十六进制片段，保证风暴事件可复现。"""
     return hashlib.sha256(f"{seed}:{value}".encode()).hexdigest()[:length]
 
 
 def _iso(value: datetime) -> str:
+    """把时间格式化为 AlertEnvelopeV1 使用的 UTC RFC3339。"""
     return value.astimezone(timezone.utc).isoformat().replace("+00:00", "Z")
 
 
@@ -50,6 +52,7 @@ def _event(
     region: str = "ap-southeast-1",
     legacy_fingerprint: str | None = None,
 ) -> dict[str, Any]:
+    """构造一条确定性 AlertEnvelopeV1 投递，作为关联基准的输入事件。"""
     source_event_id = f"demo-{_stable_hex(seed, logical_id, 24)}"
     fingerprint = legacy_fingerprint or f"{service}:{alert_class}:{instance}"
     event_id = str(uuid.uuid5(uuid.NAMESPACE_URL, f"relayops:{seed}:{logical_id}"))
@@ -80,9 +83,9 @@ def _event(
 
 
 def generate_storm(scale: int = 10, seed: int = 20260814) -> GeneratedStorm:
-    """返回固定顺序的风暴事件及其预期语义。
+    """生成确定性告警风暴及其 expected 语义。
 
-    scale 只复制独立故障批次，不改变单批次的场景比例。
+    scale 只复制独立故障批次，不改变单批次场景比例；事件供新旧关联策略共用，避免优化时改写标准答案。
     """
     if scale < 1:
         raise ValueError("scale must be >= 1")
@@ -90,6 +93,7 @@ def generate_storm(scale: int = 10, seed: int = 20260814) -> GeneratedStorm:
     expectations: list[dict[str, Any]] = []
 
     def append(event: dict[str, Any], scenario: str, incident_key: str | None, relation: str = "primary") -> None:
+        """把事件与期望分组/Incident 语义成对写入，冻结场景标准答案。"""
         generation = str(event["annotations"]["fixture_batch"])
         group_key = ":".join((event["tenant_id"], event["environment"], event["service"], event["alert_class"]))
         events.append(event)
@@ -177,6 +181,7 @@ def generate_storm(scale: int = 10, seed: int = 20260814) -> GeneratedStorm:
 
 
 def write_storm(storm: GeneratedStorm, output_dir: Path) -> tuple[Path, Path]:
+    """把风暴事件与 expectations 清单写入固定路径，供 baseline 与评测共用。"""
     output_dir.mkdir(parents=True, exist_ok=True)
     events_path = output_dir / "alert-storm-v1.jsonl"
     expectations_path = output_dir / "alert-storm-v1.expected.json"
@@ -196,6 +201,7 @@ def write_storm(storm: GeneratedStorm, output_dir: Path) -> tuple[Path, Path]:
 
 
 def main() -> int:
+    """命令行入口：按 scale/seed 生成告警风暴 Fixture。"""
     parser = argparse.ArgumentParser(description="Generate deterministic RelayOps alert-storm fixtures")
     parser.add_argument("--scale", type=int, default=10)
     parser.add_argument("--seed", type=int, default=20260814)

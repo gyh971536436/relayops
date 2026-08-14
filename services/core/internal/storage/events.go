@@ -10,6 +10,7 @@ import (
 	"github.com/relayops/relayops/services/core/internal/telemetry"
 )
 
+// appendEventTx 递增房间序号、写入 RoomEvent，并在同一事务插入 Outbox。所有业务状态变更都通过它进入房间时间线与 Relay 发布路径。
 func appendEventTx(ctx context.Context, tx pgx.Tx, roomID, eventType, actorType string, actorID, clientMessageID *string, payload []byte) (domain.RoomEvent, error) {
 	var seq int64
 	if err := tx.QueryRow(ctx, `UPDATE rooms SET last_seq=last_seq+1 WHERE id=$1 RETURNING last_seq`, roomID).Scan(&seq); err != nil {
@@ -32,6 +33,7 @@ func appendEventTx(ctx context.Context, tx pgx.Tx, roomID, eventType, actorType 
 	return event, err
 }
 
+// traceHeaders 为 Outbox 生成含 room_seq 与 traceparent 的 headers。Relay 发布房间事件时用它把追踪上下文带到下游。
 func traceHeaders(seq int64, traceID string) json.RawMessage {
 	value := map[string]any{"room_seq": seq}
 	if traceID != "" {
@@ -41,6 +43,7 @@ func traceHeaders(seq int64, traceID string) json.RawMessage {
 	return body
 }
 
+// AppendMessage 由 Commander/Responder 向房间追加聊天消息，并用 client_message_id 去重。协作聊天依赖它写入有序 message.created 事件。
 func (s *Store) AppendMessage(ctx context.Context, userID, roomID string, input domain.MessageInput) (domain.RoomEvent, bool, error) {
 	if len(input.ClientMessageID) < 8 || len(input.ClientMessageID) > 100 || len(input.Content) < 1 || len(input.Content) > 4000 {
 		return domain.RoomEvent{}, false, domain.ErrInvalid
@@ -85,6 +88,7 @@ func (s *Store) AppendMessage(ctx context.Context, userID, roomID string, input 
 	return event, true, nil
 }
 
+// ListEvents 按房间序号分页返回成员可见的时间线。前端增量同步房间事件依赖它。
 func (s *Store) ListEvents(ctx context.Context, userID, roomID string, after int64, limit int) ([]domain.RoomEvent, error) {
 	if limit < 1 || limit > 100 {
 		limit = 100
@@ -114,6 +118,7 @@ func (s *Store) ListEvents(ctx context.Context, userID, roomID string, after int
 	return events, rows.Err()
 }
 
+// CanAccessRoom 判断用户是否为房间成员。WebSocket/SSE 订阅前用它拒绝未授权连接。
 func (s *Store) CanAccessRoom(ctx context.Context, userID, roomID string) (bool, error) {
 	var allowed bool
 	err := s.pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM room_members WHERE room_id=$1 AND user_id=$2)`, roomID, userID).Scan(&allowed)

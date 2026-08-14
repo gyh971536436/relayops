@@ -12,9 +12,11 @@ class RecoveryVerifier:
     """受限的只读 Agent：观察动作后的 SLO，绝不修改系统。"""
 
     def __init__(self, source: ObservabilitySource) -> None:
+        """绑定只读可观测性源，验证阶段不会调用任何写工具。"""
         self.source = source
 
     async def verify(self, request: StartVerificationRequest) -> VerificationResult:
+        """观察动作后的错误率与版本，并把结果回调 Core 步骤接口。"""
         evidence = await self.source.metrics(request.incident)
         attributes = evidence[0].attributes if evidence else {}
         error_rate = float(attributes.get("error_rate", attributes.get("after", 1.0)))

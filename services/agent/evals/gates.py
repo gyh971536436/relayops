@@ -22,10 +22,12 @@ class GatePolicy:
 
 
 def _overall(report_or_metrics: dict[str, Any]) -> dict[str, Any]:
+    """取出报告的 overall 指标，兼容完整报告或裸 metrics 字典。"""
     return report_or_metrics.get("metrics", report_or_metrics).get("overall", {})
 
 
 def _metric(current: dict[str, Any], key: str, default: float = 0.0) -> float:
+    """安全读取数值指标，缺失时用默认值参与门禁比较。"""
     value = current.get(key, default)
     return float(value) if value is not None else default
 
@@ -42,6 +44,7 @@ def evaluate_quality_gates(
     failures: list[dict[str, Any]] = []
 
     def fail(code: str, message: str, actual: float, threshold: float | str) -> None:
+        """记录一条机器可读的门禁失败，供 CLI 决定是否阻断晋升。"""
         failures.append({"code": code, "message": message, "actual": actual, "threshold": threshold})
 
     if baseline_report and baseline_report.get("dataset_sha256") and candidate_report.get("dataset_sha256"):

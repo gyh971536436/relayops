@@ -22,8 +22,10 @@ import (
 
 type redisHealthChecker struct{ client *redis.Client }
 
+// Ping 探测 Redis 是否可达，供 HTTP readiness 把实时依赖纳入就绪判断。
 func (r redisHealthChecker) Ping(ctx context.Context) error { return r.client.Ping(ctx).Err() }
 
+// main 组装 Core API 进程：加载配置、打开存储、启动实时桥接与升级扫描，并在信号到达时优雅退出。
 func main() {
 	if len(os.Args) > 1 && os.Args[1] == "healthcheck" {
 		healthcheck()
@@ -110,6 +112,7 @@ func main() {
 	_ = server.Shutdown(shutdownCtx)
 }
 
+// runEscalationLoop 周期性领取到期的事件升级任务并发布房间事件，使多实例 Core 能推进超时策略。
 func runEscalationLoop(ctx context.Context, store *storage.Store, hub *realtime.Hub, logger *slog.Logger) {
 	ticker := time.NewTicker(10 * time.Second)
 	defer ticker.Stop()

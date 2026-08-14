@@ -26,6 +26,7 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 def _display_path(path: Path) -> str:
+    """把 Fixture 路径显示为相对仓库根的路径，便于报告跨机器复现。"""
     try:
         return str(path.resolve().relative_to(ROOT))
     except ValueError:
@@ -33,7 +34,9 @@ def _display_path(path: Path) -> str:
 
 
 def _git_metadata() -> dict[str, Any]:
+    """记录生成基线时的 commit 与工作区脏状态，锁定评测对照点。"""
     def run(*args: str) -> str:
+        """执行 git 查询；仓库不可用时返回 unknown，避免基线命令失败。"""
         try:
             return subprocess.check_output(args, cwd=ROOT, text=True, stderr=subprocess.DEVNULL).strip()
         except (OSError, subprocess.CalledProcessError):
@@ -43,6 +46,7 @@ def _git_metadata() -> dict[str, Any]:
 
 
 def _percentile(values: list[float], percentile: float) -> float | None:
+    """计算延迟分位数；空样本返回 None，避免把未采集指标填零冒充。"""
     if not values:
         return None
     ordered = sorted(values)
@@ -51,6 +55,7 @@ def _percentile(values: list[float], percentile: float) -> float | None:
 
 
 def _dataset_summary(storm: GeneratedStorm) -> dict[str, Any]:
+    """汇总旧 fingerprint 放大倍数与阶段 2 期望 Incident 数，冻结入口语义基线。"""
     unique_events = {item["event_id"] for item in storm.events}
     legacy_keys = {(item["source"], item["legacy_fingerprint"]) for item in storm.events}
     expected_groups = {item["expected_group_id"] for item in storm.expectations}
@@ -74,6 +79,7 @@ def _dataset_summary(storm: GeneratedStorm) -> dict[str, Any]:
 
 
 def _legacy_payload(event: dict[str, Any], namespace: str) -> dict[str, Any]:
+    """把风暴事件映射为阶段 0 Core 告警 webhook 载荷，隔离 live 命名空间。"""
     summary = str(event["annotations"].get("summary", "RelayOps storm alert"))
     return {
         "source": f"{event['source']}-{namespace}",
@@ -89,6 +95,7 @@ def _legacy_payload(event: dict[str, Any], namespace: str) -> dict[str, Any]:
 
 
 def _post(base_url: str, token: str, namespace: str, event: dict[str, Any], timeout: float) -> dict[str, Any]:
+    """向本地 Core 投递一条告警并记录 HTTP 延迟，用于 live 入口基线。"""
     request = urllib.request.Request(
         f"{base_url.rstrip('/')}/internal/v1/alerts",
         data=json.dumps(_legacy_payload(event, namespace)).encode(),
@@ -120,6 +127,7 @@ def _post(base_url: str, token: str, namespace: str, event: dict[str, Any], time
 
 
 def _live(storm: GeneratedStorm, base_url: str, token: str, namespace: str, concurrency: int, timeout: float) -> dict[str, Any]:
+    """并发把风暴打入 Core，测量入口吞吐、延迟和实际创建的 Incident 数。"""
     started = time.perf_counter()
     with concurrent.futures.ThreadPoolExecutor(max_workers=concurrency) as executor:
         futures = [executor.submit(_post, base_url, token, namespace, item, timeout) for item in storm.events]
@@ -146,6 +154,7 @@ def _live(storm: GeneratedStorm, base_url: str, token: str, namespace: str, conc
 
 
 def build_report(args: argparse.Namespace) -> dict[str, Any]:
+    """生成阶段 0 基线报告：离线冻结 Dataset，live 模式额外记录入口延迟。"""
     generation_start = time.perf_counter()
     storm = generate_storm(scale=args.scale, seed=args.seed)
     generation_seconds = time.perf_counter() - generation_start
@@ -176,6 +185,7 @@ def build_report(args: argparse.Namespace) -> dict[str, Any]:
 
 
 def main() -> int:
+    """命令行入口：写出 storm-phase0 基线 JSON，未采集指标标为 not_instrumented。"""
     parser = argparse.ArgumentParser(description="Record RelayOps phase-0 alert storm baseline")
     parser.add_argument("--mode", choices=("offline", "live"), default="offline")
     parser.add_argument("--scale", type=int, default=10)

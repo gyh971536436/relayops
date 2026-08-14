@@ -9,6 +9,7 @@ from pydantic import BaseModel, Field
 
 
 def utcnow() -> datetime:
+    """返回带 UTC 时区的当前时间，供 Run、证据和步骤事件使用统一时钟。"""
     return datetime.now(timezone.utc)
 
 

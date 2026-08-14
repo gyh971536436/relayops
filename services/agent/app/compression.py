@@ -24,6 +24,7 @@ class ContextCompressor:
     """
 
     def compress(self, snapshot: ContextSnapshot) -> tuple[ContextSnapshot, CompressionReport]:
+        """压缩低优先级正文并保留引用；丢失必需证据时抛错，由图回退原文。"""
         original_tokens = snapshot.estimated_tokens
         original_chars = snapshot.estimated_chars
         retained: list[ContextEvidence] = []
@@ -90,6 +91,7 @@ class ContextCompressor:
 
     @staticmethod
     def _compact_text(content: str, limit: int = 320) -> str:
+        """归一化空白并截成定长摘要，指向 raw_reference 以便回查原文。"""
         normalized = re.sub(r"\s+", " ", content).strip()
         if len(normalized) <= limit:
             return normalized
@@ -98,6 +100,7 @@ class ContextCompressor:
 
     @staticmethod
     def _estimate(snapshot: ContextSnapshot, items: list[ContextEvidence], omitted: list[str]) -> tuple[int, int]:
+        """按与 Builder 相同口径估算压缩后快照大小，用于报告压缩比。"""
         payload = {
             # 版本元数据不计入收益比较，避免“增加压缩版本字段”掩盖正文压缩收益。
             "version": snapshot.version,

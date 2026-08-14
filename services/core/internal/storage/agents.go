@@ -12,6 +12,7 @@ import (
 	"github.com/relayops/relayops/services/core/internal/scheduler"
 )
 
+// CreateAgentRun 在准入通过后创建 Agent Run 与 INVESTIGATION 任务，并写入房间/Trace。Commander/Responder 用它启动对当前 Incident 的自动调查。
 func (s *Store) CreateAgentRun(ctx context.Context, userID, incidentID string, deadline time.Duration) (domain.AgentRun, domain.Incident, domain.RoomEvent, error) {
 	if deadline < 3*time.Second || deadline > 5*time.Minute {
 		deadline = 30 * time.Second
@@ -114,6 +115,7 @@ func (s *Store) CreateAgentRun(ctx context.Context, userID, incidentID string, d
 	return run, incident, event, nil
 }
 
+// RecordAgentStep 在有效租约下幂等记录 Agent Step，并推进 Run 状态与房间事件。诊断/验证终态会完成 Run，中间步骤只更新 current_step。
 func (s *Store) RecordAgentStep(ctx context.Context, runID string, input domain.AgentStepInput) (domain.AgentStep, domain.RoomEvent, bool, error) {
 	if input.TaskID == "" || input.FencingToken < 1 || input.StepKey == "" || input.AgentName == "" || input.StepType == "" || input.Summary == "" {
 		return domain.AgentStep{}, domain.RoomEvent{}, false, domain.ErrInvalid
@@ -189,6 +191,7 @@ func (s *Store) RecordAgentStep(ctx context.Context, runID string, input domain.
 	return step, event, true, nil
 }
 
+// FailAgentRun 将 Agent Run 标为 FAILED 并写入房间失败事件。运行时不可用或未走任务失败路径时，用它保证房间时间线可见。
 func (s *Store) FailAgentRun(ctx context.Context, runID string, cause error) (domain.RoomEvent, error) {
 	tx, err := s.pool.BeginTx(ctx, pgx.TxOptions{})
 	if err != nil {
@@ -216,6 +219,7 @@ func (s *Store) FailAgentRun(ctx context.Context, runID string, cause error) (do
 	return event, nil
 }
 
+// GetLatestAgentRun 返回房间成员可见的最新 Agent Run。前端用它展示当前调查进度与诊断结果。
 func (s *Store) GetLatestAgentRun(ctx context.Context, userID, incidentID string) (domain.AgentRun, error) {
 	var run domain.AgentRun
 	err := s.pool.QueryRow(ctx, `SELECT ar.id,ar.incident_id,ar.status,ar.current_step,ar.model,ar.prompt_version,ar.deadline_at,
@@ -227,6 +231,7 @@ func (s *Store) GetLatestAgentRun(ctx context.Context, userID, incidentID string
 	return run, translate(err)
 }
 
+// ListAgentSteps 列出房间成员可见的某次 Run 的全部 Step。前端用它回放调查过程。
 func (s *Store) ListAgentSteps(ctx context.Context, userID, runID string) ([]domain.AgentStep, error) {
 	rows, err := s.pool.Query(ctx, `SELECT s.id,s.agent_run_id,s.step_key,s.agent_name,s.step_type,s.status,s.summary,s.output_json,s.occurred_at,s.created_at
 		FROM agent_steps s JOIN agent_runs ar ON ar.id=s.agent_run_id JOIN rooms r ON r.incident_id=ar.incident_id

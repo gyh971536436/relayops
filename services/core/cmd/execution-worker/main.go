@@ -18,6 +18,7 @@ import (
 	"github.com/relayops/relayops/services/core/internal/storage"
 )
 
+// main 启动独立执行 Worker：领取持久化副作用任务并调用 Executor，避免阻塞 Core HTTP。
 func main() {
 	if len(os.Args) > 1 && os.Args[1] == "healthcheck" {
 		healthcheck()

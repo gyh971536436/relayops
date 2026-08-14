@@ -28,13 +28,16 @@ interface ExecutionContext {
 // const imageConfig: ImageConfig = { dangerouslyAllowSVG: true };
 
 const worker = {
+  /** 托管入口：先处理图片优化，其余请求交给 Next App Router。 */
   async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     const url = new URL(request.url);
 
     if (url.pathname === "/_vinext/image") {
       const allowedWidths = [...DEFAULT_DEVICE_SIZES, ...DEFAULT_IMAGE_SIZES];
       return handleImageOptimization(request, {
+        /** 从 Worker ASSETS 绑定读取待优化的静态资源。 */
         fetchAsset: (path) => env.ASSETS.fetch(new Request(new URL(path, request.url))),
+        /** 用 Cloudflare Images 按宽度和格式变换图片。 */
         transformImage: async (body, { width, format, quality }) => {
           const result = await env.IMAGES.input(body).transform(width > 0 ? { width } : {}).output({ format, quality });
           return result.response();

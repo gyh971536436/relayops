@@ -14,6 +14,7 @@ import (
 	"github.com/relayops/relayops/services/core/internal/domain"
 )
 
+// executionBackoff 按尝试次数计算指数退避（上限 32 秒）。可重试失败与 UNKNOWN_OUTCOME 重入队用它避免打满执行器。
 func executionBackoff(attempt int) time.Duration {
 	if attempt < 1 {
 		attempt = 1
@@ -24,11 +25,13 @@ func executionBackoff(attempt int) time.Duration {
 	return time.Second * time.Duration(1<<uint(attempt-1))
 }
 
+// scanExecutionTask 将查询行映射为 ExecutionTask（含 ToolCall 请求）。领取、列表与对账路径共用它。
 func scanExecutionTask(row pgx.Row) (domain.ExecutionTask, error) {
 	var v domain.ExecutionTask
 	err := row.Scan(&v.ID, &v.ToolCallID, &v.Status, &v.Attempt, &v.MaxAttempts, &v.LeaseOwner, &v.LeaseUntil, &v.AvailableAt, &v.LastError, &v.CreatedAt, &v.UpdatedAt, &v.FinishedAt, &v.Request.ToolCallID, &v.Request.ToolName, &v.Request.Arguments, &v.Request.IdempotencyKey)
 	return v, err
 }
+// ClaimExecutionTask 用 SKIP LOCKED 领取一条执行任务并写入租约与 attempt 记录。Executor Worker 靠它拿到审批后的副作用调用。
 func (s *Store) ClaimExecutionTask(ctx context.Context, worker string, lease time.Duration) (domain.ExecutionTask, error) {
 	if worker == "" {
 		return domain.ExecutionTask{}, domain.ErrInvalid
@@ -117,6 +120,7 @@ func (s *Store) ReapExpiredExecutionTasks(ctx context.Context, limit int) ([]dom
 	return events, nil
 }
 
+// CompleteExecutionTask 按执行结果推进任务：成功则排队 VERIFICATION，可重试则退避入队，最终失败则把 Run 标 PARTIAL。房间与 Trace 同步记录执行结局。
 func (s *Store) CompleteExecutionTask(ctx context.Context, worker, taskID string, outcome domain.ExecutionOutcome) (*domain.RoomEvent, error) {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
@@ -200,6 +204,7 @@ func (s *Store) CompleteExecutionTask(ctx context.Context, worker, taskID string
 	return &event, nil
 }
 
+// ListUnknownExecutions 列出到期的 UNKNOWN_OUTCOME 任务。对账 Worker 用它查询目标系统是否已产生副作用。
 func (s *Store) ListUnknownExecutions(ctx context.Context, limit int) ([]domain.ExecutionTask, error) {
 	if limit < 1 || limit > 100 {
 		limit = 20
@@ -220,6 +225,7 @@ func (s *Store) ListUnknownExecutions(ctx context.Context, limit int) ([]domain.
 	return result, rows.Err()
 }
 
+// DeferUnknownExecution 推迟 UNKNOWN_OUTCOME 任务的下次对账时间。目标查询暂时不可用时用它避免忙等。
 func (s *Store) DeferUnknownExecution(ctx context.Context, taskID string, delay time.Duration, cause error) error {
 	if delay < time.Second {
 		delay = 5 * time.Second
@@ -233,6 +239,7 @@ func (s *Store) DeferUnknownExecution(ctx context.Context, taskID string, delay 
 	return err
 }
 
+// ResolveUnknownExecution 若对账找到结果则完成任务，否则安全重入队。对账 Worker 用它把不确定执行收敛为成功、重试或最终失败。
 func (s *Store) ResolveUnknownExecution(ctx context.Context, taskID string, result domain.ExecuteToolResult, found bool) (*domain.RoomEvent, error) {
 	if !found {
 		return s.RequeueUnknownExecution(ctx, taskID)

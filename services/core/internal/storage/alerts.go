@@ -14,6 +14,7 @@ const alertColumns = `a.id,a.source,a.fingerprint,a.status,a.service_name,a.envi
 	a.labels_json,a.annotations_json,a.raw_payload_json,a.incident_id,a.first_seen_at,a.last_seen_at,
 	a.resolved_at,a.created_at,a.updated_at`
 
+// scanAlert 将查询行映射为 Alert。告警摄入事务在提交前用它回读最终告警快照。
 func scanAlert(row pgx.Row) (domain.Alert, error) {
 	var alert domain.Alert
 	err := row.Scan(&alert.ID, &alert.Source, &alert.Fingerprint, &alert.Status, &alert.ServiceName,
@@ -23,6 +24,7 @@ func scanAlert(row pgx.Row) (domain.Alert, error) {
 	return alert, err
 }
 
+// createAlertIncidentTx 在同一事务中创建 Incident、Room 并完成团队路由。告警首次 FIRING 或已关闭后再触发时，用它打开新的作战房间。
 func createAlertIncidentTx(ctx context.Context, tx pgx.Tx, commanderID, tenantID string, input domain.AlertInput) (domain.Incident, []domain.RoomEvent, error) {
 	fingerprint := input.Source + ":" + input.Fingerprint
 	var incident domain.Incident

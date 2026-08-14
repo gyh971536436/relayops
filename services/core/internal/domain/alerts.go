@@ -74,6 +74,7 @@ type AlertReceipt struct {
 	Created bool   `json:"created"`
 }
 
+// NormalizeAlertEnvelope 规范化 V1 信封字段的大小写与空集合，保证下游分组键稳定。
 func NormalizeAlertEnvelope(input AlertEnvelopeV1) AlertEnvelopeV1 {
 	input.TenantID = strings.ToLower(strings.TrimSpace(input.TenantID))
 	input.Source = strings.ToLower(strings.TrimSpace(input.Source))
@@ -96,6 +97,7 @@ func NormalizeAlertEnvelope(input AlertEnvelopeV1) AlertEnvelopeV1 {
 	return input
 }
 
+// ValidateAlertEnvelope 校验 V1 信封身份、时间与载荷大小，防止畸形告警进入事件流。
 func ValidateAlertEnvelope(input AlertEnvelopeV1) error {
 	if _, err := uuid.Parse(input.EventID); err != nil {
 		return ErrInvalid
@@ -159,6 +161,7 @@ func LegacyAlertEnvelope(input AlertInput, tenant, region string, now time.Time)
 	}
 }
 
+// ToAlertInput 把 V1 信封适配回旧 AlertInput，供同步摄入路径复用既有存储逻辑。
 func (input AlertEnvelopeV1) ToAlertInput() AlertInput {
 	fingerprint := input.LegacyFingerprint
 	if fingerprint == "" {
@@ -181,6 +184,7 @@ type AlertIngestResult struct {
 	Events          []RoomEvent `json:"-"`
 }
 
+// NormalizeAlertInput 规范化旧 Webhook 字段，保证指纹与状态比较一致。
 func NormalizeAlertInput(input AlertInput) AlertInput {
 	input.Source = strings.ToLower(strings.TrimSpace(input.Source))
 	input.Fingerprint = strings.TrimSpace(input.Fingerprint)
@@ -192,6 +196,7 @@ func NormalizeAlertInput(input AlertInput) AlertInput {
 	return input
 }
 
+// ValidateAlertInput 校验旧 Webhook 必填字段与状态，拒绝无法关联 Incident 的告警。
 func ValidateAlertInput(input AlertInput) error {
 	if len(input.Source) < 2 || len(input.Source) > 100 ||
 		len(input.Fingerprint) < 3 || len(input.Fingerprint) > 300 ||

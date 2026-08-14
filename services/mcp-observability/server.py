@@ -22,6 +22,7 @@ mcp = FastMCP(
 
 
 def evidence(evidence_id: str, source_type: str, title: str, content: str, attributes: dict[str, Any]) -> dict[str, Any]:
+    """组装只读证据对象，供调查 Agent 引用而不接触执行面。"""
     return {"evidence_id": evidence_id, "source_type": source_type, "source": "relayops-mcp-fixture",
         "title": title, "content": content, "observed_at": datetime.now(timezone.utc).isoformat(),
         "attributes": attributes, "source_reliability": "fixture"}
@@ -29,7 +30,7 @@ def evidence(evidence_id: str, source_type: str, title: str, content: str, attri
 
 @mcp.tool()
 def query_metrics(incident: dict[str, Any]) -> list[dict[str, Any]]:
-    """查询 Incident 对应的只读服务指标。"""
+    """返回演示 Incident 的只读指标证据，供 Metrics Agent 引用回归幅度。"""
     return [evidence("metric:error-rate-v42", "METRIC", "5xx error rate regression",
         "5xx rate rose from 0.4% to 34.7% within 90 seconds of v42 rollout.",
         {"before": 0.004, "after": 0.347, "p95_ms": 1840, "version": "v42"})]
@@ -37,7 +38,7 @@ def query_metrics(incident: dict[str, Any]) -> list[dict[str, Any]]:
 
 @mcp.tool()
 def query_logs(incident: dict[str, Any]) -> list[dict[str, Any]]:
-    """查询 Incident 对应的只读结构化日志。"""
+    """返回演示 Incident 的只读日志证据，供 Logs Agent 定位主导异常。"""
     return [evidence("log:nil-currency-v42", "LOG", "Dominant checkout exception",
         "82% of failures contain currency resolver errors on v42.",
         {"error_count": 428, "share": 0.82, "version": "v42", "region": "SG"})]
@@ -45,7 +46,7 @@ def query_logs(incident: dict[str, Any]) -> list[dict[str, Any]]:
 
 @mcp.tool()
 def query_deployments(incident: dict[str, Any]) -> list[dict[str, Any]]:
-    """查询 Incident 对应的只读发布历史。"""
+    """返回演示 Incident 的只读发布证据，供 Deploy Agent 对齐版本切换窗口。"""
     return [evidence("deploy:v42", "DEPLOYMENT", "Recent service rollout",
         "v42 reached 100% traffic two minutes before the alert; v41 was healthy.",
         {"from_version": "v41", "to_version": "v42", "change": "currency normalization refactor"})]
@@ -53,13 +54,14 @@ def query_deployments(incident: dict[str, Any]) -> list[dict[str, Any]]:
 
 @mcp.tool()
 def search_runbooks(incident: dict[str, Any], query: str) -> list[dict[str, Any]]:
-    """搜索已审核的只读运维 Runbook。"""
+    """搜索已审核的只读 Runbook，供调查图提出回滚建议前核对操作约束。"""
     return [evidence("runbook:rb-order-rollback", "RUNBOOK", "Release regression rollback",
         "Compare version labels and dominant errors before proposing rollback.", {"query": query})]
 
 
 class InternalTokenMiddleware(BaseHTTPMiddleware):
     async def dispatch(self, request: Request, call_next: Any) -> Any:
+        """校验 MCP 内部 Token，拒绝未授权的只读证据查询。"""
         expected = os.getenv("MCP_INTERNAL_TOKEN", "")
         provided = request.headers.get("X-RelayOps-MCP-Token", "")
         if not expected or not provided or not secrets.compare_digest(provided, expected):

@@ -18,6 +18,7 @@ export const metadata: Metadata = {
   description: "Realtime incident collaboration with hierarchical AI investigation and cited operational evidence.",
 };
 
+/** 根布局：注入字体变量与中文文档外壳，承载 Incident 指挥台页面。 */
 export default function RootLayout({
   children,
 }: Readonly<{

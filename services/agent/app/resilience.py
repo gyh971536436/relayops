@@ -29,6 +29,7 @@ class ResiliencePolicy:
     max_cache_entries: int = 1024
 
     def __post_init__(self) -> None:
+        """校验并发、阈值和缓存容量为正，避免弹性保护被错误配置关掉。"""
         if self.max_concurrency < 1 or self.failure_threshold < 1 or self.max_cache_entries < 1:
             raise ValueError("resilience concurrency and threshold must be positive")
         if min(self.acquire_timeout_seconds, self.recovery_seconds, self.cache_ttl_seconds) < 0:
@@ -39,6 +40,7 @@ class ResilientToolExecutor:
     """进程内保护单个 Agent 实例；分布式任务上限仍由 Core/PostgreSQL 决定。"""
 
     def __init__(self, policy: ResiliencePolicy | None = None) -> None:
+        """初始化进程内舱壁、熔断、短缓存和 in-flight 去重状态。"""
         self.policy = policy or ResiliencePolicy()
         self._bulkheads: dict[str, asyncio.Semaphore] = {}
         self._failures: dict[str, int] = {}
@@ -55,6 +57,7 @@ class ResilientToolExecutor:
         invocation_key: str,
         operation: Callable[[], Awaitable[ToolInvocationResult]],
     ) -> ToolInvocationResult:
+        """对相同只读调用做缓存与 singleflight，并在熔断打开时快速拒绝。"""
         now = time.monotonic()
         cached = self._cache.get(cache_key)
         if cached is not None and cached[0] > now:
@@ -81,6 +84,7 @@ class ResilientToolExecutor:
                         self._inflight.pop(cache_key, None)
 
     async def _guarded(self, tool_name: str, cache_key: str, operation: Callable[[], Awaitable[ToolInvocationResult]]) -> ToolInvocationResult:
+        """在舱壁内执行真实调用，按失败次数打开熔断并把成功结果写入短缓存。"""
         semaphore = self._bulkheads.setdefault(tool_name, asyncio.Semaphore(self.policy.max_concurrency))
         try:
             await asyncio.wait_for(semaphore.acquire(), timeout=self.policy.acquire_timeout_seconds)
@@ -110,8 +114,10 @@ class ResilientToolExecutor:
             semaphore.release()
 
     def circuit_state(self, tool_name: str) -> str:
+        """返回指定工具当前熔断状态，供测试与排障观察。"""
         return "OPEN" if self._open_until.get(tool_name, 0) > time.monotonic() else "CLOSED"
 
     @property
     def cache_size(self) -> int:
+        """返回当前短缓存条目数，用于验证硬上限。"""
         return len(self._cache)

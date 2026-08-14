@@ -73,6 +73,7 @@ func newPersistentServer(token, demoURL, demoToken, stateFile string) (*server, 
 	return s, nil
 }
 
+// handler 注册探活、执行和按幂等键查询路由，构成 Executor 内部 HTTP 面。
 func (s *server) handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /health/live", func(w http.ResponseWriter, _ *http.Request) { writeJSON(w, 200, map[string]string{"status": "ok"}) })
@@ -81,6 +82,7 @@ func (s *server) handler() http.Handler {
 	return mux
 }
 
+// execute 校验内部 Token 与注册工具，按幂等键串行执行或重放，并把结果写入账本。
 func (s *server) execute(w http.ResponseWriter, r *http.Request) {
 	if !constantEqual(r.Header.Get("X-RelayOps-Internal-Token"), s.token) {
 		writeJSON(w, 401, map[string]string{"error": "invalid internal token"})
@@ -144,11 +146,13 @@ func (s *server) execute(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]any{"data": result})
 }
 
+// lockForKey 为同一幂等键返回串行 Mutex，避免并发对下游重复执行同一副作用。
 func (s *server) lockForKey(key string) *sync.Mutex {
 	value, _ := s.keyLocks.LoadOrStore(key, &sync.Mutex{})
 	return value.(*sync.Mutex)
 }
 
+// lookup 按幂等键返回已持久化结果；本地缺失时向 demo-order 对账，供重放与未知执行调和。
 func (s *server) lookup(w http.ResponseWriter, r *http.Request) {
 	if !constantEqual(r.Header.Get("X-RelayOps-Internal-Token"), s.token) {
 		writeJSON(w, 401, map[string]string{"error": "invalid internal token"})
@@ -183,12 +187,14 @@ func (s *server) lookup(w http.ResponseWriter, r *http.Request) {
 	result.Replayed = true
 	writeJSON(w, 200, map[string]any{"data": result})
 }
+// hashRequest 计算工具名与参数的 SHA-256，用于检测幂等键被不同请求复用。
 func hashRequest(input executeRequest) string {
 	var compact bytes.Buffer
 	_ = json.Compact(&compact, input.Arguments)
 	sum := sha256.Sum256(append([]byte(input.ToolName+":"), compact.Bytes()...))
 	return hex.EncodeToString(sum[:])
 }
+// persist 把幂等账本原子写入演示状态文件，保证 Executor 重启后仍可重放。
 func (s *server) persist() error {
 	if s.stateFile == "" {
 		return nil
@@ -207,6 +213,7 @@ func (s *server) persist() error {
 	return os.Rename(temp, s.stateFile)
 }
 
+// validate 只允许注册的 rollback_demo_deployment 及其固定策略参数，拒绝未登记工具。
 func validate(input executeRequest) error {
 	if input.ToolCallID == "" || input.IdempotencyKey == "" {
 		return errors.New("tool_call_id and idempotency_key are required")
@@ -227,15 +234,18 @@ func validate(input executeRequest) error {
 	return nil
 }
 
+// constantEqual 以常量时间比较内部 Token，避免时序旁路泄露鉴权结果。
 func constantEqual(left, right string) bool {
 	return len(left) > 0 && len(right) > 0 && len(left) == len(right) && subtle.ConstantTimeCompare([]byte(left), []byte(right)) == 1
 }
+// writeJSON 写出 Executor 内部 API 的 JSON 响应。
 func writeJSON(w http.ResponseWriter, status int, value any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(value)
 }
 
+// main 启动 Token 保护的 Executor HTTP 服务，并在监听前加载幂等账本。
 func main() {
 	addr := getenv("HTTP_ADDR", ":8070")
 	service, err := newPersistentServer(getenv("EXECUTOR_INTERNAL_TOKEN", "local-executor-secret"), getenv("DEMO_ORDER_BASE_URL", "http://localhost:8090"), getenv("DEMO_INTERNAL_TOKEN", "local-demo-secret"), getenv("EXECUTOR_STATE_FILE", "/data/executions.json"))
@@ -251,6 +261,7 @@ func main() {
 	}
 }
 
+// getenv 读取环境变量，缺失时回退到本地演示默认值。
 func getenv(key, fallback string) string {
 	if value := os.Getenv(key); value != "" {
 		return value

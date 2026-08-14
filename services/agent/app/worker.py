@@ -30,6 +30,7 @@ class AgentWorker:
         lease_seconds: int = 60,
         poll_seconds: float = 0.5,
     ) -> None:
+        """绑定 Core 客户端与阶段执行器，并生成可识别的 Worker 身份。"""
         self.core = core
         self.runner = runner
         self.worker_id = worker_id or f"agent-{socket.gethostname()}-{str(uuid4())[:8]}"
@@ -116,6 +117,7 @@ class AgentWorker:
         self._stopping.set()
 
     async def close(self) -> None:
+        """停止轮询并关闭 Runner 与 Core 客户端，供进程退出时回收资源。"""
         await self.stop()
         close_runner = getattr(self.runner, "close", None)
         if close_runner is not None:

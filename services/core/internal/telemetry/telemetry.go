@@ -20,12 +20,14 @@ import (
 
 type traceKey struct{}
 
+// NewTraceID 生成 32 位十六进制 Trace ID，供请求关联。
 func NewTraceID() string {
 	value := make([]byte, 16)
 	_, _ = rand.Read(value)
 	return hex.EncodeToString(value)
 }
 
+// ValidTraceID 校验 Trace ID 格式，拒绝全零与非法十六进制。
 func ValidTraceID(value string) bool {
 	if len(value) != 32 || value == "00000000000000000000000000000000" {
 		return false
@@ -34,15 +36,18 @@ func ValidTraceID(value string) bool {
 	return err == nil && value == strings.ToLower(value)
 }
 
+// Context 把 Trace ID 放入 context，供后续 Span 导出读取。
 func Context(ctx context.Context, traceID string) context.Context {
 	return context.WithValue(ctx, traceKey{}, traceID)
 }
 
+// TraceID 从 context 取出 Trace ID。
 func TraceID(ctx context.Context) string {
 	value, _ := ctx.Value(traceKey{}).(string)
 	return value
 }
 
+// Traceparent 把 Trace ID 格式化为 W3C traceparent 头。
 func Traceparent(traceID string) string { return "00-" + traceID + "-0000000000000001-01" }
 
 type Metrics struct {
@@ -55,6 +60,7 @@ type Metrics struct {
 	httpClient   *http.Client
 }
 
+// NewMetrics 创建进程内 HTTP/Trace 计数器，并读取 OTLP 导出端点。
 func NewMetrics() *Metrics {
 	return &Metrics{
 		httpRequests: map[string]uint64{},
@@ -65,10 +71,12 @@ func NewMetrics() *Metrics {
 	}
 }
 
+// metricKey 组合 method/route/status 作为指标键。
 func metricKey(method, route string, status int) string {
 	return method + "\x00" + route + "\x00" + strconv.Itoa(status)
 }
 
+// splitMetricKey 拆开指标键，供 Prometheus 文本输出。
 func splitMetricKey(key string) (string, string, string) {
 	parts := strings.SplitN(key, "\x00", 3)
 	if len(parts) != 3 {
@@ -77,6 +85,7 @@ func splitMetricKey(key string) (string, string, string) {
 	return parts[0], parts[1], parts[2]
 }
 
+// ObserveHTTP 记录一次 HTTP 请求的计数与时延直方图。
 func (m *Metrics) ObserveHTTP(method, route string, status int, elapsed time.Duration) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -93,12 +102,14 @@ func (m *Metrics) ObserveHTTP(method, route string, status int, elapsed time.Dur
 	m.httpBuckets[key] = buckets
 }
 
+// TraceWrite 增加 Trace 写入计数。
 func (m *Metrics) TraceWrite() {
 	m.mu.Lock()
 	m.traceWrites++
 	m.mu.Unlock()
 }
 
+// Prometheus 渲染进程内指标的 Prometheus 文本。
 func (m *Metrics) Prometheus() string {
 	m.mu.Lock()
 	defer m.mu.Unlock()

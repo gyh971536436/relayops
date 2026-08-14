@@ -35,6 +35,7 @@ type Consumer struct {
 	logger      *slog.Logger
 }
 
+// New 组装主 Topic 与 Retry Topic 的 Reader 以及 Retry/DLQ Writer，准备房间事件投影消费。
 func New(store *storage.Store, options Options, logger *slog.Logger) *Consumer {
 	if options.Topic == "" {
 		options.Topic = "relayops.room-events"
@@ -60,6 +61,7 @@ func New(store *storage.Store, options Options, logger *slog.Logger) *Consumer {
 	}
 }
 
+// Close 关闭全部 Kafka 客户端，进程退出时释放连接。
 func (c *Consumer) Close() error {
 	var errs []error
 	for _, closer := range []interface{ Close() error }{c.mainReader, c.retryReader, c.deadWriter, c.retryWriter} {
@@ -73,6 +75,7 @@ func (c *Consumer) Close() error {
 	return nil
 }
 
+// Run 并行消费主 Topic 与 Retry Topic，任一失败则取消其余循环。
 func (c *Consumer) Run(ctx context.Context) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
@@ -100,6 +103,7 @@ func (c *Consumer) Run(ctx context.Context) error {
 	}
 }
 
+// consume 循环拉取消息并交给 handle；处理失败立即返回，避免提交后续 Offset。
 func (c *Consumer) consume(ctx context.Context, reader *kafka.Reader) error {
 	for {
 		message, err := reader.FetchMessage(ctx)
@@ -114,6 +118,7 @@ func (c *Consumer) consume(ctx context.Context, reader *kafka.Reader) error {
 	}
 }
 
+// handle 解析 Outbox、投影读模型；成功则提交 Offset，失败则转发 Retry 或 DLQ。
 func (c *Consumer) handle(ctx context.Context, reader *kafka.Reader, message kafka.Message) error {
 	var item storage.OutboxMessage
 	if err := json.Unmarshal(message.Value, &item); err != nil || item.ID == "" || item.AggregateID == "" {
@@ -134,6 +139,7 @@ func (c *Consumer) handle(ctx context.Context, reader *kafka.Reader, message kaf
 	return c.forwardAndCommit(ctx, reader, message, c.options.RetryTopic, err.Error(), false)
 }
 
+// forwardAndCommit 把失败消息写入 Retry/DLQ 后再提交 Offset，保证不丢且不卡死分区。
 func (c *Consumer) forwardAndCommit(ctx context.Context, reader *kafka.Reader, message kafka.Message, topic, reason string, dead bool) error {
 	headers := append([]kafka.Header(nil), message.Headers...)
 	headers = append(headers, kafka.Header{Key: "x-consumer-error", Value: []byte(reason)})
@@ -151,6 +157,7 @@ func (c *Consumer) forwardAndCommit(ctx context.Context, reader *kafka.Reader, m
 	return reader.CommitMessages(ctx, message)
 }
 
+// retryCount 读取消息头中的重试次数，决定继续重试还是进入 DLQ。
 func retryCount(headers []kafka.Header) int {
 	for _, header := range headers {
 		if header.Key == "x-retry-count" {
@@ -161,6 +168,7 @@ func retryCount(headers []kafka.Header) int {
 	return 0
 }
 
+// Heartbeat 周期性写入消费心跳，供探针判断投影循环是否存活。
 func Heartbeat(ctx context.Context, store *storage.Store, service, instance string, interval time.Duration, logger *slog.Logger) {
 	if interval < time.Second {
 		interval = 10 * time.Second

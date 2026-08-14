@@ -38,6 +38,7 @@ async def replay(split: str, config: ReplayConfig) -> dict[str, Any]:
 
 
 def read_report(path: Path) -> dict[str, Any]:
+    """读取并校验 Replay 报告必须包含 metrics 与 results。"""
     value = json.loads(path.read_text(encoding="utf-8"))
     if not isinstance(value, dict) or "metrics" not in value or "results" not in value:
         raise ValueError(f"invalid replay report: {path}")
@@ -58,11 +59,13 @@ async def replay_pair(
 
 
 def _write_report(path: Path, report: dict[str, Any], split: str) -> None:
+    """按 split 序列化报告；Holdout 会去掉逐 Case 标准答案。"""
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(serialize_report(report, split), ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
 
 def main() -> int:
+    """CLI 入口：重放 candidate 并对照 baseline，可选在门禁失败时非零退出。"""
     parser = argparse.ArgumentParser(description="Replay RelayOps incidents and compare candidate against baseline")
     parser.add_argument("--split", choices=("validation", "holdout"), default="validation")
     parser.add_argument("--baseline", type=Path)

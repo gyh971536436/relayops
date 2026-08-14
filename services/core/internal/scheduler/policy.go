@@ -26,6 +26,7 @@ type Decision struct {
 	Reason   string
 }
 
+// Normalize 补齐调度策略默认值，避免零值把队列容量算成拒绝一切。
 func Normalize(policy Policy) Policy {
 	if policy.GlobalActive < 1 {
 		policy.GlobalActive = 100
@@ -51,6 +52,7 @@ func Normalize(policy Policy) Policy {
 	return policy
 }
 
+// Admit 根据全局/租户队列与过载级别决定是否准入 Agent Task。
 func Admit(policy Policy, severity string, snapshot Snapshot) Decision {
 	policy = Normalize(policy)
 	load := snapshot.GlobalActive * 100 / policy.GlobalActive
@@ -72,6 +74,7 @@ func Admit(policy Policy, severity string, snapshot Snapshot) Decision {
 	return Decision{true, level, "capacity available"}
 }
 
+// BasePriority 把严重级别映射为初始优先级，SEV1 最高。
 func BasePriority(severity string) int {
 	switch severity {
 	case "SEV1":
@@ -85,6 +88,7 @@ func BasePriority(severity string) int {
 	}
 }
 
+// EffectivePriority 按排队时长做 aging，防止低优先级任务永久饥饿。
 func EffectivePriority(base int, queuedFor, aging time.Duration) int {
 	if aging <= 0 {
 		aging = 30 * time.Second

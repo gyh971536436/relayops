@@ -9,6 +9,7 @@ import (
 	"github.com/relayops/relayops/services/core/internal/domain"
 )
 
+// CreateIncident 手动创建 Incident、Room 并完成团队路由。值班人员在没有告警管道时用它打开作战房间。
 func (s *Store) CreateIncident(ctx context.Context, commanderID string, input domain.CreateIncidentInput) (domain.Incident, []domain.RoomEvent, error) {
 	if err := domain.ValidateIncidentInput(input); err != nil {
 		return domain.Incident{}, nil, err
@@ -48,6 +49,7 @@ func (s *Store) CreateIncident(ctx context.Context, commanderID string, input do
 	return incident, []domain.RoomEvent{routed, event}, nil
 }
 
+// ListIncidents 列出当前用户作为房间成员可见的 Incident。首页列表只返回已授权的作战房间。
 func (s *Store) ListIncidents(ctx context.Context, userID string, limit int) ([]domain.Incident, error) {
 	if limit < 1 || limit > 100 {
 		limit = 50
@@ -72,6 +74,7 @@ func (s *Store) ListIncidents(ctx context.Context, userID string, limit int) ([]
 	return incidents, rows.Err()
 }
 
+// GetIncident 按 ID 读取房间成员可见的 Incident。详情页与状态变更后回读都依赖它。
 func (s *Store) GetIncident(ctx context.Context, userID, incidentID string) (domain.Incident, error) {
 	var i domain.Incident
 	err := s.pool.QueryRow(ctx, `SELECT i.id,r.id,i.title,i.severity,i.status,i.service_name,i.environment,
@@ -83,6 +86,7 @@ func (s *Store) GetIncident(ctx context.Context, userID, incidentID string) (dom
 	return i, translate(err)
 }
 
+// TransitionIncident 在乐观锁与合法状态机下变更 Incident 状态。解决/关闭时取消待升级，并向房间写入 incident.status_changed。
 func (s *Store) TransitionIncident(ctx context.Context, userID, incidentID, target string, expectedVersion int64) (domain.Incident, domain.RoomEvent, error) {
 	tx, err := s.pool.BeginTx(ctx, pgx.TxOptions{})
 	if err != nil {
@@ -124,6 +128,7 @@ func (s *Store) TransitionIncident(ctx context.Context, userID, incidentID, targ
 	return incident, event, err
 }
 
+// EnsureDemoIncident 在空库时创建一条演示 SEV1 Incident。本地启动用它保证演示账号立刻能进入作战房间。
 func (s *Store) EnsureDemoIncident(ctx context.Context, userID string) error {
 	var count int
 	if err := s.pool.QueryRow(ctx, `SELECT count(*) FROM incidents`).Scan(&count); err != nil || count > 0 {

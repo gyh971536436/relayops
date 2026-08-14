@@ -49,6 +49,7 @@ class InvestigationGraph:
         compressor: ContextCompressor | None = None,
         harness: AgentHarness | None = None,
     ) -> None:
+        """组装治理工具、Harness、Skill Catalog 与 Reasoner，构成官方四阶段调查图。"""
         self.tools = tools if isinstance(tools, GovernedTools) else build_governed_tools(tools)
         self.harness = harness or AgentHarness(
             self.tools,
@@ -164,6 +165,7 @@ class InvestigationGraph:
                 semaphore = asyncio.Semaphore(self._specialist_limit)
 
                 async def run_specialist(index: int, call: ToolCall) -> None:
+                    """在并发上限内执行单个 Specialist，按计划顺序写回调查结果。"""
                     async with semaphore:
                         updates[index] = await self._specialist(request, call, invocation, cancel_event=cancel_event)
 
@@ -304,6 +306,7 @@ class InvestigationGraph:
             self._sinks.pop(key, None)
 
     async def _emit(self, request: StartRunRequest, event: StepEvent) -> None:
+        """把阶段事件发给该 Run 的 CallbackSink，供 Core 记录步骤与 Trace。"""
         await self._sinks[str(request.run_id)].emit(event)
 
     async def _specialist(
@@ -314,7 +317,9 @@ class InvestigationGraph:
         *,
         cancel_event: asyncio.Event | None = None,
     ) -> InvestigationResult:
+        """调用治理工具并让 Reasoner 分析证据，产出单个 Specialist 的调查结果。"""
         async def record_harness_event(event: HarnessEvent) -> None:
+            """把 Harness 调用轨迹转成 Core 步骤事件，便于审计每次工具调用。"""
             await self._emit_harness_event(request, event)
 
         try:

@@ -18,6 +18,7 @@ def _percentile(values: list[int], percentile: float) -> float:
 
 
 def calculate(results: list[CaseResult]) -> dict[str, Any]:
+    """汇总 Skill 准确率、根因、引用、压缩保留率和延迟分位数等评测指标。"""
     if not results:
         raise ValueError("evaluation requires at least one result")
     totals = defaultdict(float)
@@ -67,6 +68,7 @@ def calculate(results: list[CaseResult]) -> dict[str, Any]:
 
 
 def gate(metrics: dict[str, Any], baseline: dict[str, Any] | None = None) -> list[str]:
+    """把质量门禁失败转成可读消息列表，供评测 CLI 打印与退出码判断。"""
     from evals.gates import evaluate_quality_gates
 
     return [item["message"] for item in evaluate_quality_gates(metrics, baseline)]

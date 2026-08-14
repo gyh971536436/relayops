@@ -69,6 +69,7 @@ type Config struct {
 	KafkaDLQTopic             string
 }
 
+// Load 从环境变量解析并校验全部 Core 配置，启动前拦住非法连接池与安全不变量。
 func Load() (Config, error) {
 	accessTTL, err := time.ParseDuration(env("ACCESS_TOKEN_TTL", "15m"))
 	if err != nil {
@@ -78,6 +79,7 @@ func Load() (Config, error) {
 	if err != nil {
 		return Config{}, fmt.Errorf("parse REFRESH_TOKEN_TTL: %w", err)
 	}
+	// parseDuration 解析时长环境变量。
 	parseDuration := func(key, fallback string) (time.Duration, error) {
 		value, parseErr := time.ParseDuration(env(key, fallback))
 		if parseErr != nil {
@@ -149,6 +151,7 @@ func Load() (Config, error) {
 	if err != nil {
 		return Config{}, err
 	}
+	// parseInt 解析整数环境变量。
 	parseInt := func(key string, fallback int) (int, error) {
 		value, parseErr := strconv.Atoi(env(key, fmt.Sprintf("%d", fallback)))
 		if parseErr != nil {
@@ -156,6 +159,7 @@ func Load() (Config, error) {
 		}
 		return value, nil
 	}
+	// parseBool 解析布尔环境变量。
 	parseBool := func(key string, fallback bool) (bool, error) {
 		value := os.Getenv(key)
 		if value == "" {
@@ -286,6 +290,7 @@ func Load() (Config, error) {
 	return cfg, nil
 }
 
+// env 读取环境变量，空值时返回默认。
 func env(key, fallback string) string {
 	if value := os.Getenv(key); value != "" {
 		return value
@@ -293,6 +298,7 @@ func env(key, fallback string) string {
 	return fallback
 }
 
+// splitCSV 把逗号分隔字符串拆成列表，用于 Broker、CORS 等配置。
 func splitCSV(value string) []string {
 	var values []string
 	for _, item := range strings.Split(value, ",") {
@@ -303,6 +309,7 @@ func splitCSV(value string) []string {
 	return values
 }
 
+// hostname 读取本机名作为实例 ID 回退值。
 func hostname(fallback string) string {
 	value, err := os.Hostname()
 	if err != nil || strings.TrimSpace(value) == "" {

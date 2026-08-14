@@ -50,12 +50,15 @@ class ToolInvocationResult(BaseModel):
 
 class ToolPolicyError(RuntimeError):
     def __init__(self, code: str, message: str) -> None:
+        """记录稳定的策略错误码，供 Harness 映射重试与权限分类。"""
         super().__init__(message)
         self.code = code
 
 
 class AuditSink(Protocol):
-    async def __call__(self, payload: dict[str, Any]) -> None: ...
+    async def __call__(self, payload: dict[str, Any]) -> None:
+        """把工具调用审计写入 Core，支撑可追溯的 invocation 记录。"""
+        ...
 
 
 @dataclass
@@ -78,6 +81,7 @@ class InvocationContext:
     sequence_by_tool: dict[str, int] = field(default_factory=dict)
 
     def reserve(self, tool_name: str) -> int:
+        """占用一次工具调用配额并返回该工具的序号，用于生成幂等 invocation_key。"""
         if self.calls_used >= self.max_tool_calls:
             raise ToolPolicyError("TOOL_BUDGET_EXHAUSTED", "tool call budget exhausted")
         self.calls_used += 1
@@ -86,6 +90,7 @@ class InvocationContext:
         return sequence
 
     def reserve_tokens(self, estimated: int) -> None:
+        """占用估算 Token 预算，防止单次调查把模型上下文打满。"""
         if self.tokens_used + estimated > self.token_budget:
             raise ToolPolicyError("TOKEN_BUDGET_EXHAUSTED", "token budget exhausted")
         self.tokens_used += estimated
@@ -96,11 +101,13 @@ Handler = Callable[[dict[str, Any]], Awaitable[list[Evidence]]]
 
 class GovernedTools:
     def __init__(self, audit_sink: AuditSink | None = None) -> None:
+        """初始化只读工具注册表，可选把审计发送到 Core。"""
         self.specs: dict[str, ToolSpec] = {}
         self.handlers: dict[str, Handler] = {}
         self.audit_sink = audit_sink
 
     def register(self, spec: ToolSpec, handler: Handler) -> None:
+        """注册只读工具；写工具会被拒绝，保证调查阶段无法直接改系统。"""
         if spec.name in self.specs:
             raise ValueError(f"duplicate tool: {spec.name}")
         if not spec.read_only:
@@ -109,9 +116,11 @@ class GovernedTools:
         self.handlers[spec.name] = handler
 
     def discover(self) -> list[ToolSpec]:
+        """返回已注册工具规格，供 MCP 适配器和 Planner 发现 Allow-list。"""
         return [self.specs[name] for name in sorted(self.specs)]
 
     async def invoke(self, call: ToolCall, context: InvocationContext) -> ToolInvocationResult:
+        """在 Allow-list、权限、范围、Deadline 和预算约束下执行一次只读工具调用。"""
         started = datetime.now(timezone.utc)
         start_clock = time.monotonic()
         spec = self.specs.get(call.tool_name)
@@ -174,17 +183,20 @@ class GovernedTools:
             raise
 
     async def _audit(self, payload: dict[str, Any]) -> None:
+        """仅在存在持久化 task_id 时上报审计，避免演示 Run 污染 Core。"""
         if self.audit_sink is not None and payload.get("task_id"):
             await self.audit_sink(payload)
 
     @staticmethod
     def _key(context: InvocationContext, call: ToolCall, sequence: int) -> str:
+        """用 Run/Task/Skill/工具序号生成可重复 invocation_key，不写入原始参数。"""
         raw = f"{context.run_id}:{context.task_id}:{context.skill_id}:{context.stage}:{call.agent_name}:{call.tool_name}:{sequence}"
         return hashlib.sha256(raw.encode()).hexdigest()
 
 
 class DeterministicPlanner:
     def plan(self, tools: list[str], incident: IncidentContext) -> list[ToolCall]:
+        """按 Skill Allow-list 生成确定性工具调用，不让模型自行挑选写工具。"""
         calls = []
         agents = {"query_metrics": "metrics", "query_logs": "logs", "query_deployments": "deploy", "search_runbooks": "runbook"}
         for tool in tools:
@@ -197,6 +209,7 @@ class DeterministicPlanner:
 
 class ModelPlanner:
     def validate_calls(self, raw_calls: list[dict[str, Any]], catalog: set[str]) -> list[ToolCall]:
+        """校验模型规划的工具必须落在注册表内，防止越权调用。"""
         calls = [ToolCall.model_validate(item) for item in raw_calls]
         if any(call.tool_name not in catalog for call in calls):
             raise ToolPolicyError("TOOL_NOT_REGISTERED", "model selected a tool outside the catalog")
@@ -204,10 +217,12 @@ class ModelPlanner:
 
 
 def _canonical(value: Any) -> bytes:
+    """把参数序列化为稳定 JSON，用于哈希、体积限制和 Token 估算。"""
     return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode()
 
 
 def _redact(value: Any) -> Any:
+    """递归脱敏密钥类字段，避免审计日志泄露 Token 或密码。"""
     secret = re.compile(r"token|secret|password|authorization|api[_-]?key", re.I)
     if isinstance(value, dict):
         return {key: "[REDACTED]" if secret.search(str(key)) else _redact(item) for key, item in value.items()}
@@ -217,6 +232,7 @@ def _redact(value: Any) -> Any:
 
 
 def _limit_evidence(items: list[Evidence], limit: int) -> tuple[list[Evidence], bool]:
+    """按输出字节上限截断证据内容，防止工具结果撑爆后续 Context。"""
     sanitized = [item.model_copy(update={"content": _sanitize_text(item.content), "attributes": _redact(item.attributes)}) for item in items]
     if len(_canonical([item.model_dump(mode="json") for item in sanitized])) <= limit:
         return sanitized, False
@@ -227,4 +243,5 @@ def _limit_evidence(items: list[Evidence], limit: int) -> tuple[list[Evidence], 
 
 
 def _sanitize_text(value: str) -> str:
+    """从证据正文中抹掉内嵌密钥，避免日志/指标内容把密钥带进诊断。"""
     return re.sub(r"(?i)(token|secret|password|api[_-]?key)\s*[:=]\s*[^\s,;]+", r"\1=[REDACTED]", value)

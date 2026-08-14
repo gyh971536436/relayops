@@ -11,8 +11,10 @@ import (
 	"github.com/relayops/relayops/services/core/internal/domain"
 )
 
+// runTraceID 把 Run UUID 去连字符作为默认 Trace ID。尚无房间级 trace 时，Run 与执行路径用它串联审计事件。
 func runTraceID(runID string) string { return strings.ReplaceAll(runID, "-", "") }
 
+// sanitizeTraceAttributes 脱敏 attributes 中的 token/secret/prompt 等字段。写入 Trace 前调用，避免审计日志泄漏敏感内容。
 func sanitizeTraceAttributes(raw json.RawMessage) (json.RawMessage, error) {
 	if len(raw) == 0 {
 		return json.RawMessage(`{}`), nil
@@ -48,6 +50,7 @@ func sanitizeTraceAttributes(raw json.RawMessage) (json.RawMessage, error) {
 	return json.Marshal(clean(value))
 }
 
+// recordTraceTx 在事务内按 event_key 幂等追加 Trace Event。Agent Run、审批与执行状态变更都通过它进入可审计时间线。
 func recordTraceTx(ctx context.Context, tx pgx.Tx, input domain.TraceEventInput) (domain.TraceEvent, bool, error) {
 	if input.RunID == "" || input.EventKey == "" || input.EventType == "" || input.Status == "" {
 		return domain.TraceEvent{}, false, domain.ErrInvalid
@@ -81,6 +84,7 @@ func recordTraceTx(ctx context.Context, tx pgx.Tx, input domain.TraceEventInput)
 	return event, created, translate(err)
 }
 
+// RecordTraceEvent 独立事务写入一条 Trace Event。Agent Worker 在非业务事务路径上报阶段事件时使用。
 func (s *Store) RecordTraceEvent(ctx context.Context, input domain.TraceEventInput) (domain.TraceEvent, bool, error) {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
@@ -97,6 +101,7 @@ func (s *Store) RecordTraceEvent(ctx context.Context, input domain.TraceEventInp
 	return event, created, nil
 }
 
+// ListTrace 列出房间成员可见的某次 Run 的 Trace Event。前端用它回放调查、工具与执行审计。
 func (s *Store) ListTrace(ctx context.Context, userID, runID string) ([]domain.TraceEvent, error) {
 	rows, err := s.pool.Query(ctx, `SELECT e.id,e.trace_id,e.agent_run_id,e.task_id,e.parent_event_id,e.event_key,e.event_type,e.stage,e.agent_name,e.skill_id,e.skill_version,e.tool_invocation_id,e.checkpoint_id,e.status,e.attributes_json,e.content_sha256,e.occurred_at,e.created_at
 		FROM agent_trace_events e JOIN agent_runs ar ON ar.id=e.agent_run_id JOIN rooms r ON r.incident_id=ar.incident_id JOIN room_members rm ON rm.room_id=r.id
@@ -116,6 +121,7 @@ func (s *Store) ListTrace(ctx context.Context, userID, runID string) ([]domain.T
 	return result, rows.Err()
 }
 
+// AgentMetricsSummary 汇总某次 Run 的事件数、工具调用、Checkpoint 与 token 消耗。房间成员用它查看调查成本与拒绝次数。
 func (s *Store) AgentMetricsSummary(ctx context.Context, userID, runID string) (domain.MetricsSummary, error) {
 	var value domain.MetricsSummary
 	err := s.pool.QueryRow(ctx, `SELECT COALESCE((SELECT trace_id FROM agent_trace_events WHERE agent_run_id=ar.id ORDER BY occurred_at LIMIT 1),replace(ar.id::text,'-','')),
@@ -131,6 +137,7 @@ func (s *Store) AgentMetricsSummary(ctx context.Context, userID, runID string) (
 	return value, translate(err)
 }
 
+// RecordModelCall 幂等记录模型调用的 token 与延迟。Agent 每次 LLM 请求落库，供 MetricsSummary 与成本审计。
 func (s *Store) RecordModelCall(ctx context.Context, input domain.ModelCallInput) error {
 	if input.RunID == "" || input.CallKey == "" || input.Model == "" || input.PromptVersion == "" || len(input.RequestSHA256) != 64 || input.InputTokens < 0 || input.OutputTokens < 0 {
 		return domain.ErrInvalid

@@ -21,6 +21,7 @@ const agentTaskColumns = `id,agent_run_id,tenant_id,incident_id,severity,priorit
 	attempt,max_attempts,available_at,lease_owner,lease_until,fencing_token,degradation_level,heartbeat_at,last_error,
 	created_at,updated_at,finished_at,deadline_at`
 
+// scanAgentTask 将查询行映射为 AgentTask。领取、心跳和完成路径共用它，保证字段顺序与 agentTaskColumns 一致。
 func scanAgentTask(row pgx.Row) (domain.AgentTask, error) {
 	var task domain.AgentTask
 	err := row.Scan(&task.ID, &task.AgentRunID, &task.TenantID, &task.IncidentID, &task.Severity, &task.Priority,
@@ -31,6 +32,7 @@ func scanAgentTask(row pgx.Row) (domain.AgentTask, error) {
 	return task, err
 }
 
+// scanCheckpoint 将查询行映射为 AgentCheckpoint。领取任务时恢复最新阶段状态，保存时回读刚写入的检查点。
 func scanCheckpoint(row pgx.Row) (domain.AgentCheckpoint, error) {
 	var checkpoint domain.AgentCheckpoint
 	err := row.Scan(&checkpoint.ID, &checkpoint.AgentRunID, &checkpoint.TaskID, &checkpoint.Sequence,
@@ -39,6 +41,7 @@ func scanCheckpoint(row pgx.Row) (domain.AgentCheckpoint, error) {
 	return checkpoint, err
 }
 
+// validLeaseSeconds 把租约秒数限制在 5–300。防止 Worker 申报过短或过长租约，破坏心跳续租与过期回收。
 func validLeaseSeconds(value int) int {
 	if value < 5 || value > 300 {
 		return 30
@@ -46,6 +49,7 @@ func validLeaseSeconds(value int) int {
 	return value
 }
 
+// ClaimAgentTask 按调度策略领取一条 Agent Task 并写入租约与 fencing token。Worker 靠它获得调查/验证工作，同时带回最新 Checkpoint 以便断点续跑。
 func (s *Store) ClaimAgentTask(ctx context.Context, input domain.AgentTaskClaimInput) (domain.AgentTaskLease, error) {
 	if strings.TrimSpace(input.WorkerID) == "" || len(input.WorkerID) > 200 {
 		return domain.AgentTaskLease{}, domain.ErrInvalid
@@ -123,6 +127,7 @@ func (s *Store) ClaimAgentTask(ctx context.Context, input domain.AgentTaskClaimI
 	return domain.AgentTaskLease{Task: task, Checkpoint: checkpoint}, nil
 }
 
+// HeartbeatAgentTask 在 fencing token 匹配时续租 LEASED 任务。Worker 周期性调用它，避免租约过期被其他实例抢走。
 func (s *Store) HeartbeatAgentTask(ctx context.Context, taskID string, input domain.AgentTaskHeartbeatInput) (domain.AgentTask, error) {
 	if taskID == "" || strings.TrimSpace(input.WorkerID) == "" || input.FencingToken < 1 {
 		return domain.AgentTask{}, domain.ErrInvalid
@@ -135,6 +140,7 @@ func (s *Store) HeartbeatAgentTask(ctx context.Context, taskID string, input dom
 		RETURNING `+agentTaskColumns, taskID, input.WorkerID, lease, input.FencingToken))
 }
 
+// canonicalState 压缩 Checkpoint JSON 并计算 SHA256。相同阶段重复保存时用哈希判断是否冲突，避免图状态被悄悄改写。
 func canonicalState(raw json.RawMessage) (json.RawMessage, string, error) {
 	if len(raw) == 0 || len(raw) > maxCheckpointBytes || !json.Valid(raw) {
 		return nil, "", domain.ErrInvalid
@@ -148,6 +154,7 @@ func canonicalState(raw json.RawMessage) (json.RawMessage, string, error) {
 	return append(json.RawMessage(nil), value...), hex.EncodeToString(sum[:]), nil
 }
 
+// validCheckpointStage 校验阶段名是否属于 Agent 图的合法节点。拒绝未知 stage，防止 Checkpoint 写入非法进度。
 func validCheckpointStage(stage string) bool {
 	switch stage {
 	case "PLAN", "INVESTIGATE", "AGGREGATE", "DIAGNOSE", "COMPLETE", "VERIFY":
@@ -157,6 +164,7 @@ func validCheckpointStage(stage string) bool {
 	}
 }
 
+// SaveAgentCheckpoint 在持有有效租约时幂等写入某一阶段的 Checkpoint。崩溃恢复依赖它从最近阶段继续，而不是从头重跑。
 func (s *Store) SaveAgentCheckpoint(ctx context.Context, taskID string, input domain.AgentCheckpointInput) (domain.AgentCheckpoint, bool, error) {
 	input.Stage = strings.ToUpper(strings.TrimSpace(input.Stage))
 	input.GraphVersion = strings.TrimSpace(input.GraphVersion)
@@ -212,6 +220,7 @@ func (s *Store) SaveAgentCheckpoint(ctx context.Context, taskID string, input do
 	return checkpoint, true, nil
 }
 
+// CompleteAgentTask 在 fencing token 匹配时将任务标为 SUCCEEDED 并释放租约。Worker 调查/验证成功后用它结束该条 Agent Task。
 func (s *Store) CompleteAgentTask(ctx context.Context, taskID string, input domain.AgentTaskCompleteInput) error {
 	if taskID == "" || strings.TrimSpace(input.WorkerID) == "" || input.FencingToken < 1 {
 		return domain.ErrInvalid
@@ -228,6 +237,7 @@ func (s *Store) CompleteAgentTask(ctx context.Context, taskID string, input doma
 	return nil
 }
 
+// FailAgentTask 按 fencing token 失败当前任务：可重试则重新入队，否则标 DEAD 并失败整个 Agent Run。房间时间线因此能看到 agent.run.failed。
 func (s *Store) FailAgentTask(ctx context.Context, taskID string, input domain.AgentTaskFailInput) (*domain.RoomEvent, error) {
 	input.Error = strings.TrimSpace(input.Error)
 	if taskID == "" || strings.TrimSpace(input.WorkerID) == "" || input.FencingToken < 1 || input.Error == "" {
@@ -281,6 +291,7 @@ func (s *Store) FailAgentTask(ctx context.Context, taskID string, input domain.A
 	return &event, nil
 }
 
+// CancelAgentRun 由 Commander/Responder 取消进行中的 Agent Run，并取消其 PENDING/LEASED 任务。房间写入 agent.run.cancelled，Worker 随后因租约/状态失效停止。
 func (s *Store) CancelAgentRun(ctx context.Context, userID, runID string) (domain.RoomEvent, error) {
 	tx, err := s.pool.BeginTx(ctx, pgx.TxOptions{})
 	if err != nil {
@@ -318,6 +329,7 @@ func (s *Store) CancelAgentRun(ctx context.Context, userID, runID string) (domai
 	return event, nil
 }
 
+// agentTaskInput 组装调查任务的 input_json，包含 Incident 上下文、trace 与预算。Worker 领取后据此调用技能与工具。
 func agentTaskInput(run domain.AgentRun, incident domain.Incident, labels json.RawMessage, traceID, degradation string) json.RawMessage {
 	var labelMap map[string]string
 	if json.Unmarshal(labels, &labelMap) != nil {

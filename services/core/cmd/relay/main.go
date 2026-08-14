@@ -15,6 +15,7 @@ import (
 	"github.com/relayops/relayops/services/core/internal/storage"
 )
 
+// main 启动 Outbox Relay：周期领取已提交消息并发布到 Kafka，保证事务提交后最终投递。
 func main() {
 	if len(os.Args) > 1 && os.Args[1] == "healthcheck" {
 		healthcheck()

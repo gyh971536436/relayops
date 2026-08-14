@@ -45,6 +45,7 @@ class HarnessError(RuntimeError):
     """Harness 产生的可判定错误。"""
 
     def __init__(self, code: str, message: str, error_class: HarnessErrorClass) -> None:
+        """携带稳定错误码与分类，让调查图按类型决定重试、弃权或取消。"""
         super().__init__(message)
         self.code = code
         self.error_class = error_class
@@ -66,6 +67,7 @@ class HarnessPolicy:
     retry_backoff_seconds: float = 0.0
 
     def __post_init__(self) -> None:
+        """校验重试次数与退避时间为非负，避免错误配置导致无限调用。"""
         if self.max_attempts < 1:
             raise ValueError("max_attempts must be positive")
         if self.retry_backoff_seconds < 0:
@@ -119,6 +121,7 @@ class AgentHarness:
     """所有 Specialist 的只读工具调用入口。"""
 
     def __init__(self, tools: GovernedTools, policy: HarnessPolicy | None = None, *, resilience: ResilientToolExecutor | None = None) -> None:
+        """把治理工具与弹性执行器组成 Specialist 的统一只读调用入口。"""
         self.tools = tools
         self.policy = policy or HarnessPolicy()
         self.resilience = resilience or ResilientToolExecutor()
@@ -215,6 +218,7 @@ class AgentHarness:
 
     @staticmethod
     def _check_before_call(context: InvocationContext, cancel_event: asyncio.Event | None) -> None:
+        """在真正调用前检查取消、父级 Deadline 和预算，避免无效下游请求。"""
         if cancel_event is not None and cancel_event.is_set():
             raise HarnessError("RUN_CANCELLED", "run cancelled before tool call", HarnessErrorClass.CANCELLED)
         if context.deadline_at.timestamp() <= time.time():
@@ -226,6 +230,7 @@ class AgentHarness:
 
     @staticmethod
     async def _sleep_with_deadline(seconds: float, context: InvocationContext, cancel_event: asyncio.Event | None) -> None:
+        """在 Deadline 与取消信号约束下等待重试退避，超时或取消则立即失败。"""
         remaining = max(0.0, (context.deadline_at.timestamp() - time.time()))
         if remaining <= 0:
             raise HarnessError("DEADLINE_EXCEEDED", "parent deadline exceeded", HarnessErrorClass.TIMEOUT)
@@ -240,6 +245,7 @@ class AgentHarness:
 
     @staticmethod
     def _validate_result(result: Any) -> ToolInvocationResult:
+        """校验工具结果符合 Evidence 契约，拒绝重复或空的 evidence_id。"""
         try:
             validated = result if isinstance(result, ToolInvocationResult) else ToolInvocationResult.model_validate(result)
         except (ValidationError, TypeError, ValueError) as exc:
@@ -267,6 +273,7 @@ class AgentHarness:
         retryable: bool = False,
         output_sha256: str | None = None,
     ) -> HarnessEvent:
+        """构造低基数 Harness 事件，只保存哈希与计数，不写入原始参数。"""
         sequence = context.sequence_by_tool.get(call.tool_name, 0) or 1
         invocation_key = AgentHarness._key_from_context(context, call, sequence)
         parent_span_id = stable_hash({"trace_id": context.trace_id, "stage": stage})[:16]
@@ -285,16 +292,19 @@ class AgentHarness:
 
     @staticmethod
     def _key_from_context(context: InvocationContext, call: ToolCall, sequence: int) -> str:
+        """按当前序号生成与 GovernedTools 对齐的 invocation_key。"""
         return AgentHarness._governed_key(context, call, sequence)
 
     @staticmethod
     def _governed_key(context: InvocationContext, call: ToolCall, sequence: int) -> str:
+        """复现 GovernedTools 的键算法，让 Harness Trace 能与 Core 审计对齐。"""
         # 只通过公开行为生成与 GovernedTools 相同的可重复键；避免把原始参数写入 Trace。
         import hashlib
         raw = f"{context.run_id}:{context.task_id}:{context.skill_id}:{context.stage}:{call.agent_name}:{call.tool_name}:{sequence}"
         return hashlib.sha256(raw.encode()).hexdigest()
 
     async def _record(self, event: HarnessEvent, after_tool_call: AfterHook | None) -> None:
+        """写入低基数指标并触发 after hook，把调用轨迹接到调查图回调。"""
         metrics.inc("harness_tool_call", event.status)
         metrics.observe("tool_duration_ms", event.duration_ms, event.tool_name)
         metrics.observe("tool_calls_used", event.calls_after, event.stage)
@@ -332,5 +342,6 @@ def classify_error(exc: BaseException) -> tuple[HarnessErrorClass, str]:
 
 
 async def _maybe_await(value: Awaitable[None] | None) -> None:
+    """兼容同步/异步 Hook，避免 before/after 回调阻塞 Harness 生命周期。"""
     if inspect.isawaitable(value):
         await value

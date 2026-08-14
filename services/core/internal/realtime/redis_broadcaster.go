@@ -25,10 +25,12 @@ type RedisBroadcaster struct {
 	logger          *slog.Logger
 }
 
+// NewRedisBroadcaster 创建跨实例 Pub/Sub 桥接器。
 func NewRedisBroadcaster(client *redis.Client, hub *Hub, channel, origin string, logger *slog.Logger) *RedisBroadcaster {
 	return &RedisBroadcaster{client: client, hub: hub, channel: channel, origin: origin, logger: logger}
 }
 
+// Publish 把房间事件发布到 Redis Channel，供其他 Core 实例本地扇出。
 func (b *RedisBroadcaster) Publish(ctx context.Context, event domain.RoomEvent) error {
 	body, err := json.Marshal(redisEnvelope{Origin: b.origin, Event: event})
 	if err != nil {
@@ -37,6 +39,7 @@ func (b *RedisBroadcaster) Publish(ctx context.Context, event domain.RoomEvent) 
 	return b.client.Publish(ctx, b.channel, body).Err()
 }
 
+// Run 持续订阅 Channel，中断后指数退避重连。
 func (b *RedisBroadcaster) Run(ctx context.Context) {
 	backoff := 100 * time.Millisecond
 	for ctx.Err() == nil {
@@ -59,6 +62,7 @@ func (b *RedisBroadcaster) Run(ctx context.Context) {
 	}
 }
 
+// consume 接收远程事件并 PublishRemote，跳过本实例自己发出的消息以免回环。
 func (b *RedisBroadcaster) consume(ctx context.Context) error {
 	subscription := b.client.Subscribe(ctx, b.channel)
 	defer subscription.Close()
