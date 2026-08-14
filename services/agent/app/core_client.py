@@ -40,11 +40,11 @@ class CoreClient:
         response.raise_for_status()
         return AgentTaskLease.model_validate(response.json()["data"])
 
-    async def heartbeat(self, task_id: str, worker_id: str, lease_seconds: int) -> AgentTask:
+    async def heartbeat(self, task_id: str, worker_id: str, lease_seconds: int, fencing_token: int) -> AgentTask:
         response = await self.client.post(
             f"/internal/v1/agent-tasks/{task_id}/heartbeat",
             headers=self._headers(),
-            json={"worker_id": worker_id, "lease_seconds": lease_seconds},
+            json={"worker_id": worker_id, "lease_seconds": lease_seconds, "fencing_token": fencing_token},
         )
         response.raise_for_status()
         return AgentTask.model_validate(response.json()["data"])
@@ -60,12 +60,14 @@ class CoreClient:
         skill_id: str | None = None,
         skill_version: str | None = None,
         manifest_sha256: str | None = None,
+        fencing_token: int,
     ) -> AgentCheckpoint:
         response = await self.client.post(
             f"/internal/v1/agent-tasks/{task_id}/checkpoints",
             headers=self._headers(),
             json={
                 "worker_id": worker_id,
+                "fencing_token": fencing_token,
                 "stage": stage,
                 "graph_version": graph_version,
                 "state": state,
@@ -91,19 +93,19 @@ class CoreClient:
         response = await self.client.post("/internal/v1/model-calls", headers=self._headers(), json=payload)
         response.raise_for_status()
 
-    async def complete(self, task_id: str, worker_id: str) -> None:
+    async def complete(self, task_id: str, worker_id: str, fencing_token: int) -> None:
         response = await self.client.post(
             f"/internal/v1/agent-tasks/{task_id}/complete",
             headers=self._headers(),
-            json={"worker_id": worker_id},
+            json={"worker_id": worker_id, "fencing_token": fencing_token},
         )
         response.raise_for_status()
 
-    async def fail(self, task_id: str, worker_id: str, error: str, *, retryable: bool) -> None:
+    async def fail(self, task_id: str, worker_id: str, error: str, *, retryable: bool, fencing_token: int) -> None:
         response = await self.client.post(
             f"/internal/v1/agent-tasks/{task_id}/fail",
             headers=self._headers(),
-            json={"worker_id": worker_id, "error": error[:2000], "retryable": retryable},
+            json={"worker_id": worker_id, "fencing_token": fencing_token, "error": error[:2000], "retryable": retryable},
         )
         response.raise_for_status()
 

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from contextlib import suppress
 import logging
 import socket
 from uuid import uuid4
@@ -10,6 +11,7 @@ from uuid import uuid4
 import httpx
 
 from .core_client import CoreClient
+from .models import AgentTaskLease
 from .stage_runner import DeadlineExceeded, DurableStageRunner
 from .telemetry import metrics
 
@@ -41,9 +43,8 @@ class AgentWorker:
         if lease is None:
             return False
         metrics.inc("task_claimed", lease.task.task_type)
-        heartbeat = asyncio.create_task(self._heartbeat_loop(str(lease.task.task_id)))
         try:
-            await self.runner.execute(lease, self.worker_id)
+            await self._execute_with_lease(lease)
         except asyncio.CancelledError:
             raise
         except Exception as exc:
@@ -53,20 +54,36 @@ class AgentWorker:
                 await self.core.fail(
                     str(lease.task.task_id), self.worker_id, str(exc) or type(exc).__name__,
                     retryable=retryable,
+                    fencing_token=lease.task.fencing_token,
                 )
             except httpx.HTTPError as report_error:
                 logger.error("failed to report agent task failure", extra={"error": str(report_error)})
-        finally:
-            heartbeat.cancel()
-            await asyncio.gather(heartbeat, return_exceptions=True)
         return True
 
-    async def _heartbeat_loop(self, task_id: str) -> None:
+    async def _execute_with_lease(self, lease: AgentTaskLease) -> None:
+        """心跳失败即取消业务协程，防止丢失租约的 Worker 继续消耗下游。"""
+        execution = asyncio.create_task(self.runner.execute(lease, self.worker_id))
+        heartbeat = asyncio.create_task(
+            self._heartbeat_loop(str(lease.task.task_id), lease.task.fencing_token)
+        )
+        done, _ = await asyncio.wait({execution, heartbeat}, return_when=asyncio.FIRST_COMPLETED)
+        if execution in done:
+            heartbeat.cancel()
+            with suppress(asyncio.CancelledError):
+                await heartbeat
+            await execution
+            return
+        execution.cancel()
+        with suppress(asyncio.CancelledError):
+            await execution
+        await heartbeat
+
+    async def _heartbeat_loop(self, task_id: str, fencing_token: int) -> None:
         """持续续租当前任务，直到执行完成或协程被取消。"""
         interval = max(2.0, self.lease_seconds / 3)
         while not self._stopping.is_set():
             await asyncio.sleep(interval)
-            await self.core.heartbeat(task_id, self.worker_id, self.lease_seconds)
+            await self.core.heartbeat(task_id, self.worker_id, self.lease_seconds, fencing_token)
 
     async def run_forever(self) -> None:
         """持续轮询 Core；没有任务时按轮询间隔等待。"""

@@ -12,15 +12,21 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/relayops/relayops/services/core/internal/domain"
+	"github.com/relayops/relayops/services/core/internal/scheduler"
 )
 
 const maxCheckpointBytes = 1 << 20
 
+const agentTaskColumns = `id,agent_run_id,tenant_id,incident_id,severity,priority,task_type,status,input_json,current_stage,
+	attempt,max_attempts,available_at,lease_owner,lease_until,fencing_token,degradation_level,heartbeat_at,last_error,
+	created_at,updated_at,finished_at,deadline_at`
+
 func scanAgentTask(row pgx.Row) (domain.AgentTask, error) {
 	var task domain.AgentTask
-	err := row.Scan(&task.ID, &task.AgentRunID, &task.TaskType, &task.Status, &task.Input,
-		&task.CurrentStage, &task.Attempt, &task.MaxAttempts, &task.AvailableAt, &task.LeaseOwner,
-		&task.LeaseUntil, &task.HeartbeatAt, &task.LastError, &task.CreatedAt, &task.UpdatedAt,
+	err := row.Scan(&task.ID, &task.AgentRunID, &task.TenantID, &task.IncidentID, &task.Severity, &task.Priority,
+		&task.TaskType, &task.Status, &task.Input, &task.CurrentStage, &task.Attempt, &task.MaxAttempts,
+		&task.AvailableAt, &task.LeaseOwner, &task.LeaseUntil, &task.FencingToken, &task.Degradation,
+		&task.HeartbeatAt, &task.LastError, &task.CreatedAt, &task.UpdatedAt,
 		&task.FinishedAt, &task.DeadlineAt)
 	return task, err
 }
@@ -50,25 +56,56 @@ func (s *Store) ClaimAgentTask(ctx context.Context, input domain.AgentTaskClaimI
 		return domain.AgentTaskLease{}, err
 	}
 	defer tx.Rollback(ctx)
-
-	row := tx.QueryRow(ctx, `WITH candidate AS (
-		SELECT id FROM agent_tasks
-		WHERE (status='PENDING' AND available_at<=now())
-		   OR (status='LEASED' AND lease_until<now())
-		ORDER BY available_at,created_at,id
-		FOR UPDATE SKIP LOCKED LIMIT 1
+	policy := scheduler.Normalize(scheduler.Policy{
+		GlobalActive: s.agentScheduler.GlobalActive, TenantActive: s.agentScheduler.TenantActive,
+		GlobalQueue: s.agentScheduler.GlobalQueue, TenantQueue: s.agentScheduler.TenantQueue,
+		AgingInterval: s.agentScheduler.AgingInterval,
+	})
+	if _, err = tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext('relayops-agent-scheduler'))`); err != nil {
+		return domain.AgentTaskLease{}, err
+	}
+	_, _ = tx.Exec(ctx, `UPDATE agent_tasks SET status='DEAD',last_error='lease expired after max attempts',
+		lease_owner=NULL,lease_until=NULL,heartbeat_at=NULL,finished_at=now(),updated_at=now()
+		WHERE status='LEASED' AND lease_until<now() AND attempt>=max_attempts`)
+	var active int
+	if err = tx.QueryRow(ctx, `SELECT count(*) FROM agent_tasks WHERE status='LEASED' AND lease_until>now()`).Scan(&active); err != nil {
+		return domain.AgentTaskLease{}, err
+	}
+	if active >= policy.GlobalActive {
+		return domain.AgentTaskLease{}, domain.ErrNotFound
+	}
+	level := "NORMAL"
+	if active*100 >= policy.GlobalActive*90 {
+		level = "CRITICAL"
+	} else if active*100 >= policy.GlobalActive*70 {
+		level = "DEGRADED"
+	}
+	row := tx.QueryRow(ctx, `WITH eligible AS (
+		SELECT t.id,t.tenant_id,t.created_at,
+			t.priority-FLOOR(EXTRACT(EPOCH FROM (now()-t.created_at))/$3)::int AS effective_priority,
+			ROW_NUMBER() OVER(PARTITION BY t.tenant_id ORDER BY t.priority,t.available_at,t.created_at,t.id) AS tenant_rank
+		FROM agent_tasks t
+		WHERE ((t.status='PENDING' AND t.available_at<=now()) OR (t.status='LEASED' AND t.lease_until<now()))
+		  AND t.deadline_at>now() AND t.attempt<t.max_attempts
+		  AND (SELECT count(*) FROM agent_tasks a WHERE a.tenant_id=t.tenant_id AND a.status='LEASED' AND a.lease_until>now())<$4
+	), candidate AS (
+		SELECT e.id,e.tenant_id FROM eligible e LEFT JOIN agent_scheduler_tenants s ON s.tenant_id=e.tenant_id
+		WHERE e.tenant_rank=1 ORDER BY e.effective_priority,COALESCE(s.virtual_runtime,0),e.created_at,e.id LIMIT 1
 	), leased AS (
-		UPDATE agent_tasks t SET status='LEASED',lease_owner=$1,
-			lease_until=now()+make_interval(secs=>$2),heartbeat_at=now(),attempt=t.attempt+1,updated_at=now()
-		FROM candidate c WHERE t.id=c.id
-		RETURNING t.*
+		UPDATE agent_tasks t SET status='LEASED',lease_owner=$1,lease_until=now()+make_interval(secs=>$2),
+			heartbeat_at=now(),attempt=t.attempt+1,fencing_token=t.fencing_token+1,degradation_level=$5,updated_at=now()
+		FROM candidate c WHERE t.id=c.id RETURNING t.*
 	)
-	SELECT t.id,t.agent_run_id,t.task_type,t.status,t.input_json,t.current_stage,t.attempt,t.max_attempts,
-		t.available_at,t.lease_owner,t.lease_until,t.heartbeat_at,t.last_error,t.created_at,t.updated_at,t.finished_at,
-		t.deadline_at FROM leased t`, input.WorkerID, lease)
+	SELECT `+agentTaskColumns+` FROM leased`, input.WorkerID, lease, policy.AgingInterval.Seconds(), policy.TenantActive, level)
 	task, err := scanAgentTask(row)
 	if err != nil {
 		return domain.AgentTaskLease{}, translate(err)
+	}
+	_, err = tx.Exec(ctx, `INSERT INTO agent_scheduler_tenants(tenant_id,virtual_runtime,last_dispatched_at)
+		VALUES($1,1,now()) ON CONFLICT(tenant_id) DO UPDATE SET
+		virtual_runtime=agent_scheduler_tenants.virtual_runtime+(1/agent_scheduler_tenants.weight),last_dispatched_at=now(),updated_at=now()`, task.TenantID)
+	if err != nil {
+		return domain.AgentTaskLease{}, err
 	}
 
 	var checkpoint *domain.AgentCheckpoint
@@ -87,17 +124,15 @@ func (s *Store) ClaimAgentTask(ctx context.Context, input domain.AgentTaskClaimI
 }
 
 func (s *Store) HeartbeatAgentTask(ctx context.Context, taskID string, input domain.AgentTaskHeartbeatInput) (domain.AgentTask, error) {
-	if taskID == "" || strings.TrimSpace(input.WorkerID) == "" {
+	if taskID == "" || strings.TrimSpace(input.WorkerID) == "" || input.FencingToken < 1 {
 		return domain.AgentTask{}, domain.ErrInvalid
 	}
 	lease := validLeaseSeconds(input.LeaseSeconds)
 	return scanAgentTask(s.pool.QueryRow(ctx, `UPDATE agent_tasks t SET
 		lease_until=now()+make_interval(secs=>$3),heartbeat_at=now(),updated_at=now()
-		WHERE t.id=$1 AND t.lease_owner=$2 AND t.status='LEASED'
+		WHERE t.id=$1 AND t.lease_owner=$2 AND t.fencing_token=$4 AND t.status='LEASED'
 		AND t.lease_until>now()
-		RETURNING t.id,t.agent_run_id,t.task_type,t.status,t.input_json,t.current_stage,t.attempt,t.max_attempts,
-		t.available_at,t.lease_owner,t.lease_until,t.heartbeat_at,t.last_error,t.created_at,t.updated_at,t.finished_at,t.deadline_at`,
-		taskID, input.WorkerID, lease))
+		RETURNING `+agentTaskColumns, taskID, input.WorkerID, lease, input.FencingToken))
 }
 
 func canonicalState(raw json.RawMessage) (json.RawMessage, string, error) {
@@ -125,7 +160,7 @@ func validCheckpointStage(stage string) bool {
 func (s *Store) SaveAgentCheckpoint(ctx context.Context, taskID string, input domain.AgentCheckpointInput) (domain.AgentCheckpoint, bool, error) {
 	input.Stage = strings.ToUpper(strings.TrimSpace(input.Stage))
 	input.GraphVersion = strings.TrimSpace(input.GraphVersion)
-	if taskID == "" || strings.TrimSpace(input.WorkerID) == "" || !validCheckpointStage(input.Stage) || input.GraphVersion == "" {
+	if taskID == "" || strings.TrimSpace(input.WorkerID) == "" || input.FencingToken < 1 || !validCheckpointStage(input.Stage) || input.GraphVersion == "" {
 		return domain.AgentCheckpoint{}, false, domain.ErrInvalid
 	}
 	state, stateHash, err := canonicalState(input.State)
@@ -139,7 +174,7 @@ func (s *Store) SaveAgentCheckpoint(ctx context.Context, taskID string, input do
 	defer tx.Rollback(ctx)
 	var runID string
 	if err = tx.QueryRow(ctx, `SELECT agent_run_id FROM agent_tasks WHERE id=$1 AND status='LEASED'
-		AND lease_owner=$2 AND lease_until>now() FOR UPDATE`, taskID, input.WorkerID).Scan(&runID); err != nil {
+		AND lease_owner=$2 AND fencing_token=$3 AND lease_until>now() FOR UPDATE`, taskID, input.WorkerID, input.FencingToken).Scan(&runID); err != nil {
 		return domain.AgentCheckpoint{}, false, translate(err)
 	}
 	existing, existingErr := scanCheckpoint(tx.QueryRow(ctx, `SELECT id,agent_run_id,task_id,sequence,stage,graph_version,
@@ -178,12 +213,12 @@ func (s *Store) SaveAgentCheckpoint(ctx context.Context, taskID string, input do
 }
 
 func (s *Store) CompleteAgentTask(ctx context.Context, taskID string, input domain.AgentTaskCompleteInput) error {
-	if taskID == "" || strings.TrimSpace(input.WorkerID) == "" {
+	if taskID == "" || strings.TrimSpace(input.WorkerID) == "" || input.FencingToken < 1 {
 		return domain.ErrInvalid
 	}
 	tag, err := s.pool.Exec(ctx, `UPDATE agent_tasks SET status='SUCCEEDED',current_stage='COMPLETE',
 		lease_owner=NULL,lease_until=NULL,heartbeat_at=NULL,finished_at=now(),updated_at=now()
-		WHERE id=$1 AND status='LEASED' AND lease_owner=$2 AND lease_until>now()`, taskID, input.WorkerID)
+		WHERE id=$1 AND status='LEASED' AND lease_owner=$2 AND fencing_token=$3 AND lease_until>now()`, taskID, input.WorkerID, input.FencingToken)
 	if err != nil {
 		return err
 	}
@@ -195,7 +230,7 @@ func (s *Store) CompleteAgentTask(ctx context.Context, taskID string, input doma
 
 func (s *Store) FailAgentTask(ctx context.Context, taskID string, input domain.AgentTaskFailInput) (*domain.RoomEvent, error) {
 	input.Error = strings.TrimSpace(input.Error)
-	if taskID == "" || strings.TrimSpace(input.WorkerID) == "" || input.Error == "" {
+	if taskID == "" || strings.TrimSpace(input.WorkerID) == "" || input.FencingToken < 1 || input.Error == "" {
 		return nil, domain.ErrInvalid
 	}
 	if len(input.Error) > 2000 {
@@ -209,7 +244,7 @@ func (s *Store) FailAgentTask(ctx context.Context, taskID string, input domain.A
 	var runID, taskType string
 	var attempt, maxAttempts int
 	if err = tx.QueryRow(ctx, `SELECT agent_run_id,task_type,attempt,max_attempts FROM agent_tasks
-		WHERE id=$1 AND status='LEASED' AND lease_owner=$2 AND lease_until>now() FOR UPDATE`, taskID, input.WorkerID).
+		WHERE id=$1 AND status='LEASED' AND lease_owner=$2 AND fencing_token=$3 AND lease_until>now() FOR UPDATE`, taskID, input.WorkerID, input.FencingToken).
 		Scan(&runID, &taskType, &attempt, &maxAttempts); err != nil {
 		return nil, translate(err)
 	}
@@ -282,14 +317,15 @@ func (s *Store) CancelAgentRun(ctx context.Context, userID, runID string) (domai
 	return event, nil
 }
 
-func agentTaskInput(run domain.AgentRun, incident domain.Incident, labels json.RawMessage, traceID string) json.RawMessage {
+func agentTaskInput(run domain.AgentRun, incident domain.Incident, labels json.RawMessage, traceID, degradation string) json.RawMessage {
 	var labelMap map[string]string
 	if json.Unmarshal(labels, &labelMap) != nil {
 		labelMap = map[string]string{}
 	}
 	body, _ := json.Marshal(map[string]any{
-		"run_id":   run.ID,
-		"trace_id": traceID,
+		"run_id":            run.ID,
+		"trace_id":          traceID,
+		"degradation_level": degradation,
 		"incident": map[string]any{
 			"incident_id": incident.ID, "room_id": incident.RoomID, "title": incident.Title,
 			"severity": incident.Severity, "service_name": incident.ServiceName, "environment": incident.Environment,

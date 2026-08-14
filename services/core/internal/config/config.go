@@ -39,6 +39,11 @@ type Config struct {
 	AlertGroupInterval        time.Duration
 	AlertRepeatInterval       time.Duration
 	AlertTopologyWindow       time.Duration
+	AgentGlobalActive         int
+	AgentTenantActive         int
+	AgentGlobalQueue          int
+	AgentTenantQueue          int
+	AgentPriorityAging        time.Duration
 	ExecutorBaseURL           string
 	ExecutorToken             string
 	DBMaxConns                int
@@ -140,6 +145,10 @@ func Load() (Config, error) {
 	if err != nil {
 		return Config{}, err
 	}
+	agentPriorityAging, err := parseDuration("AGENT_PRIORITY_AGING_INTERVAL", "30s")
+	if err != nil {
+		return Config{}, err
+	}
 	parseInt := func(key string, fallback int) (int, error) {
 		value, parseErr := strconv.Atoi(env(key, fmt.Sprintf("%d", fallback)))
 		if parseErr != nil {
@@ -178,6 +187,22 @@ func Load() (Config, error) {
 	if err != nil {
 		return Config{}, err
 	}
+	agentGlobalActive, err := parseInt("AGENT_GLOBAL_ACTIVE_RUNS", 100)
+	if err != nil {
+		return Config{}, err
+	}
+	agentTenantActive, err := parseInt("AGENT_TENANT_ACTIVE_RUNS", 20)
+	if err != nil {
+		return Config{}, err
+	}
+	agentGlobalQueue, err := parseInt("AGENT_GLOBAL_QUEUE_CAPACITY", 500)
+	if err != nil {
+		return Config{}, err
+	}
+	agentTenantQueue, err := parseInt("AGENT_TENANT_QUEUE_CAPACITY", 100)
+	if err != nil {
+		return Config{}, err
+	}
 
 	cfg := Config{
 		HTTPAddr:                  env("HTTP_ADDR", ":8080"),
@@ -209,6 +234,11 @@ func Load() (Config, error) {
 		AlertGroupInterval:        alertGroupInterval,
 		AlertRepeatInterval:       alertRepeatInterval,
 		AlertTopologyWindow:       alertTopologyWindow,
+		AgentGlobalActive:         agentGlobalActive,
+		AgentTenantActive:         agentTenantActive,
+		AgentGlobalQueue:          agentGlobalQueue,
+		AgentTenantQueue:          agentTenantQueue,
+		AgentPriorityAging:        agentPriorityAging,
 		ExecutorBaseURL:           env("EXECUTOR_BASE_URL", "http://localhost:8070"),
 		ExecutorToken:             env("EXECUTOR_INTERNAL_TOKEN", "local-executor-secret"),
 		DBMaxConns:                dbMaxConns,
@@ -244,6 +274,10 @@ func Load() (Config, error) {
 	}
 	if cfg.AlertGroupWait <= 0 || cfg.AlertGroupInterval <= 0 || cfg.AlertRepeatInterval <= 0 || cfg.AlertTopologyWindow <= 0 {
 		return Config{}, fmt.Errorf("alert correlation durations must be positive")
+	}
+	if cfg.AgentGlobalActive < 1 || cfg.AgentTenantActive < 1 || cfg.AgentTenantActive > cfg.AgentGlobalActive ||
+		cfg.AgentGlobalQueue < cfg.AgentGlobalActive || cfg.AgentTenantQueue < cfg.AgentTenantActive || cfg.AgentPriorityAging <= 0 {
+		return Config{}, fmt.Errorf("invalid agent scheduler bounds")
 	}
 	return cfg, nil
 }

@@ -24,6 +24,7 @@ from .governance import (
     ToolPolicyError,
 )
 from .telemetry import metrics, stable_hash
+from .resilience import BulkheadFull, CircuitOpen, ResilientToolExecutor
 
 
 class HarnessErrorClass(StrEnum):
@@ -117,9 +118,10 @@ AfterHook = Callable[[HarnessEvent], Awaitable[None] | None]
 class AgentHarness:
     """所有 Specialist 的只读工具调用入口。"""
 
-    def __init__(self, tools: GovernedTools, policy: HarnessPolicy | None = None) -> None:
+    def __init__(self, tools: GovernedTools, policy: HarnessPolicy | None = None, *, resilience: ResilientToolExecutor | None = None) -> None:
         self.tools = tools
         self.policy = policy or HarnessPolicy()
+        self.resilience = resilience or ResilientToolExecutor()
 
     async def invoke(
         self,
@@ -168,7 +170,12 @@ class AgentHarness:
             if before_tool_call is not None:
                 await _maybe_await(before_tool_call(hook_context))
             try:
-                result = await self.tools.invoke(call, context)
+                result = await self.resilience.execute(
+                    tool_name=call.tool_name,
+                    cache_key=stable_hash({"tool": call.tool_name, "arguments": call.arguments}),
+                    invocation_key=invocation_key,
+                    operation=lambda: self.tools.invoke(call, context),
+                )
                 result = self._validate_result(result)
                 if cancel_event is not None and cancel_event.is_set():
                     raise HarnessError("RUN_CANCELLED", "run cancelled after tool completed", HarnessErrorClass.CANCELLED)
@@ -317,7 +324,7 @@ def classify_error(exc: BaseException) -> tuple[HarnessErrorClass, str]:
         return HarnessErrorClass.UNKNOWN, code
     if isinstance(exc, ConflictToolError):
         return HarnessErrorClass.CONFLICT, type(exc).__name__
-    if isinstance(exc, TemporaryToolError) or isinstance(exc, (ConnectionError, OSError)):
+    if isinstance(exc, (TemporaryToolError, BulkheadFull, CircuitOpen)) or isinstance(exc, (ConnectionError, OSError)):
         return HarnessErrorClass.TEMPORARY, type(exc).__name__
     if isinstance(exc, (TimeoutError, asyncio.TimeoutError)):
         return HarnessErrorClass.TIMEOUT, type(exc).__name__

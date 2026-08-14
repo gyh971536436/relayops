@@ -47,12 +47,18 @@ class DurableStageRunner:
 
     async def _investigate(self, lease: AgentTaskLease, worker_id: str) -> None:
         request = StartRunRequest.model_validate(lease.task.input)
-        request = request.model_copy(update={"task_id": lease.task.task_id, "trace_id": request.trace_id or str(lease.task.run_id).replace("-", "")})
+        request = request.model_copy(update={
+            "task_id": lease.task.task_id,
+            "fencing_token": lease.task.fencing_token,
+            "trace_id": request.trace_id or str(lease.task.run_id).replace("-", ""),
+        })
         if lease.checkpoint is None:
             state = StageState(request=request)
             completed_stage = None
         else:
             state = StageState.model_validate(lease.checkpoint.state)
+            # Checkpoint 中的 token 属于旧 Lease；恢复时必须覆盖为本次 Claim 的 fencing token。
+            state = state.model_copy(update={"request": request})
             completed_stage = lease.checkpoint.stage
 
         start_index = 0 if completed_stage is None else INVESTIGATION_STAGES.index(completed_stage) + 1
@@ -82,8 +88,9 @@ class DurableStageRunner:
                 skill_id=state.skill.skill_id if state.skill else None,
                 skill_version=state.skill.version if state.skill else None,
                 manifest_sha256=state.skill.manifest_sha256 if state.skill else None,
+                fencing_token=lease.task.fencing_token,
             )
-        await self.core.complete(str(lease.task.task_id), worker_id)
+        await self.core.complete(str(lease.task.task_id), worker_id, lease.task.fencing_token)
 
     async def _verify(self, lease: AgentTaskLease, worker_id: str) -> None:
         payload = dict(lease.task.input)
@@ -91,6 +98,8 @@ class DurableStageRunner:
             "callback_url": self._callback_url(lease.task.run_id),
             "callback_token": self.core.token,
             "callback_required": True,
+            "task_id": lease.task.task_id,
+            "fencing_token": lease.task.fencing_token,
         })
         request = StartVerificationRequest.model_validate(payload)
         remaining = self._remaining_seconds(lease)
@@ -102,5 +111,6 @@ class DurableStageRunner:
             str(lease.task.task_id), worker_id, "VERIFY", GRAPH_VERSION,
             {"request": {"run_id": str(request.run_id), "tool_call_id": str(request.tool_call_id)},
              "result": result.model_dump(mode="json")},
+            fencing_token=lease.task.fencing_token,
         )
-        await self.core.complete(str(lease.task.task_id), worker_id)
+        await self.core.complete(str(lease.task.task_id), worker_id, lease.task.fencing_token)

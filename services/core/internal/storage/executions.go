@@ -164,7 +164,11 @@ func (s *Store) CompleteExecutionTask(ctx context.Context, worker, taskID string
 				traceID := runTraceID(runID)
 				_ = tx.QueryRow(ctx, `SELECT trace_id FROM agent_trace_events WHERE agent_run_id=$1 ORDER BY occurred_at LIMIT 1`, runID).Scan(&traceID)
 				input, _ := json.Marshal(map[string]any{"run_id": runID, "trace_id": traceID, "tool_call_id": toolID, "incident": map[string]any{"incident_id": incidentID, "room_id": roomID, "title": title, "severity": severity, "service_name": service, "environment": environment}})
-				_, err = tx.Exec(ctx, `INSERT INTO agent_tasks(agent_run_id,task_type,input_json,max_attempts,deadline_at)VALUES($1,'VERIFICATION',$2,3,now()+interval '30 seconds')ON CONFLICT DO NOTHING`, runID, input)
+				_, err = tx.Exec(ctx, `INSERT INTO agent_tasks(
+					agent_run_id,tenant_id,incident_id,severity,priority,task_type,input_json,max_attempts,deadline_at)
+				SELECT $1,COALESCE((SELECT tenant_id FROM alert_groups WHERE incident_id=i.id ORDER BY created_at LIMIT 1),'default'),
+					i.id,i.severity,10,'VERIFICATION',$2,3,now()+interval '30 seconds'
+				FROM agent_runs ar JOIN incidents i ON i.id=ar.incident_id WHERE ar.id=$1 ON CONFLICT DO NOTHING`, runID, input)
 			}
 		}
 	} else if status == "FAILED_FINAL" {

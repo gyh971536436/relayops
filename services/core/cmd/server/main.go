@@ -47,6 +47,11 @@ func main() {
 		os.Exit(1)
 	}
 	defer store.Close()
+	store.ConfigureAgentScheduler(storage.AgentSchedulerPolicy{
+		GlobalActive: cfg.AgentGlobalActive, TenantActive: cfg.AgentTenantActive,
+		GlobalQueue: cfg.AgentGlobalQueue, TenantQueue: cfg.AgentTenantQueue,
+		AgingInterval: cfg.AgentPriorityAging,
+	})
 	migrations := os.Getenv("MIGRATIONS_DIR")
 	if migrations == "" {
 		migrations = "migrations"

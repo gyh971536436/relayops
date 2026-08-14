@@ -1,8 +1,11 @@
 from __future__ import annotations
 
+import asyncio
 from datetime import timedelta
 from typing import Any
 from uuid import uuid4
+
+import pytest
 
 from app.models import (
     AgentCheckpoint,
@@ -52,7 +55,7 @@ class FakeCore:
             stage=stage, graph_version=graph_version, state=state, state_sha256="test", created_at=now,
         )
 
-    async def complete(self, task_id: str, worker_id: str) -> None:
+    async def complete(self, task_id: str, worker_id: str, fencing_token: int) -> None:
         self.completed += 1
 
     async def trace(self, payload: dict[str, Any]) -> None:
@@ -62,10 +65,10 @@ class FakeCore:
         value, self.claimed = self.claimed, None
         return value
 
-    async def heartbeat(self, task_id: str, worker_id: str, lease_seconds: int) -> AgentTask:
+    async def heartbeat(self, task_id: str, worker_id: str, lease_seconds: int, fencing_token: int) -> AgentTask:
         raise AssertionError("short test task should not heartbeat")
 
-    async def fail(self, task_id: str, worker_id: str, error: str, *, retryable: bool) -> None:
+    async def fail(self, task_id: str, worker_id: str, error: str, *, retryable: bool, fencing_token: int) -> None:
         self.failed.append((error, retryable))
 
     async def close(self) -> None:
@@ -75,9 +78,11 @@ class FakeCore:
 class FakeGraph:
     def __init__(self) -> None:
         self.stages: list[str] = []
+        self.fencing_tokens: list[int] = []
 
     async def run_stage(self, stage: str, state: StageState, **_: Any) -> StageState:
         self.stages.append(stage)
+        self.fencing_tokens.append(state.request.fencing_token)
         if stage == "DIAGNOSE":
             state.diagnosis = Diagnosis(
                 summary="release regression", root_cause_hypothesis="bad release", confidence=0.9,
@@ -106,6 +111,7 @@ async def test_stage_runner_resumes_after_aggregate_checkpoint() -> None:
     await runner.execute(AgentTaskLease(task=value, checkpoint=checkpoint), "worker-1")
 
     assert graph.stages == ["DIAGNOSE"]
+    assert graph.fencing_tokens == [value.fencing_token]
     assert [stage for stage, _ in core.saved] == ["DIAGNOSE", "COMPLETE"]
     assert core.completed == 1
 
@@ -122,3 +128,27 @@ async def test_worker_reports_retryable_failure() -> None:
 
     assert await worker.run_once() is True
     assert core.failed == [("temporary core callback failure", True)]
+
+
+async def test_lost_heartbeat_cancels_inflight_execution() -> None:
+    cancelled = False
+
+    class SlowRunner:
+        async def execute(self, lease: AgentTaskLease, worker_id: str) -> None:
+            nonlocal cancelled
+            try:
+                await asyncio.sleep(10)
+            except asyncio.CancelledError:
+                cancelled = True
+                raise
+
+    class LostLeaseWorker(AgentWorker):
+        async def _heartbeat_loop(self, task_id: str, fencing_token: int) -> None:
+            await asyncio.sleep(0)
+            raise RuntimeError("lease lost")
+
+    core = FakeCore()
+    worker = LostLeaseWorker(core, SlowRunner(), worker_id="worker-1")  # type: ignore[arg-type]
+    with pytest.raises(RuntimeError, match="lease lost"):
+        await worker._execute_with_lease(AgentTaskLease(task=task()))
+    assert cancelled is True

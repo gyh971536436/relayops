@@ -411,6 +411,8 @@ feat(correlation): add deterministic alert grouping and inhibition
 
 ## 阶段 3：并发准入、公平调度与过载降级
 
+> 实施状态：已完成。实现、配置与验收见 `docs/ALERT-STORM-PHASE3.md`。
+
 ### 目标
 
 控制“Incident → AgentRun → Specialist → Tool/LLM”的放大链路，保证热点租户、热点 Incident 或慢下游不会拖垮系统。

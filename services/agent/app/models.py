@@ -52,7 +52,9 @@ class StartRunRequest(BaseModel):
     callback_token: str | None = None
     callback_required: bool = False
     task_id: UUID | None = None
+    fencing_token: int = Field(default=0, ge=0)
     trace_id: str | None = Field(default=None, pattern=r"^[0-9a-f]{32}$")
+    degradation_level: str = Field(default="NORMAL", pattern=r"^(NORMAL|DEGRADED|CRITICAL)$")
 
 
 class Evidence(BaseModel):
@@ -226,6 +228,8 @@ class StartVerificationRequest(BaseModel):
     callback_token: str
     callback_required: bool = False
     trace_id: str | None = Field(default=None, pattern=r"^[0-9a-f]{32}$")
+    task_id: UUID | None = None
+    fencing_token: int = Field(default=0, ge=0)
 
 
 class VerificationResult(BaseModel):
@@ -266,6 +270,10 @@ class DurableTaskStatus(StrEnum):
 class AgentTask(BaseModel):
     task_id: UUID
     run_id: UUID
+    tenant_id: str = "default"
+    incident_id: UUID | None = None
+    severity: str = "SEV3"
+    priority: int = 30
     task_type: str
     status: DurableTaskStatus
     input: dict[str, Any]
@@ -275,6 +283,8 @@ class AgentTask(BaseModel):
     available_at: datetime
     lease_owner: str | None = None
     lease_until: datetime | None = None
+    fencing_token: int = 1
+    degradation_level: str = "NORMAL"
     heartbeat_at: datetime | None = None
     last_error: str | None = None
     deadline_at: datetime

@@ -13,6 +13,7 @@ var (
 	ErrForbidden    = errors.New("forbidden")
 	ErrConflict     = errors.New("conflict")
 	ErrInvalid      = errors.New("invalid input")
+	ErrOverloaded   = errors.New("service overloaded")
 )
 
 type User struct {
@@ -123,13 +124,15 @@ type AgentStep struct {
 }
 
 type AgentStepInput struct {
-	StepKey    string          `json:"step_key"`
-	AgentName  string          `json:"agent_name"`
-	StepType   string          `json:"step_type"`
-	Status     string          `json:"status"`
-	Summary    string          `json:"summary"`
-	Output     json.RawMessage `json:"output"`
-	OccurredAt time.Time       `json:"occurred_at"`
+	TaskID       string          `json:"task_id"`
+	FencingToken int64           `json:"fencing_token"`
+	StepKey      string          `json:"step_key"`
+	AgentName    string          `json:"agent_name"`
+	StepType     string          `json:"step_type"`
+	Status       string          `json:"status"`
+	Summary      string          `json:"summary"`
+	Output       json.RawMessage `json:"output"`
+	OccurredAt   time.Time       `json:"occurred_at"`
 }
 
 type ToolCall struct {

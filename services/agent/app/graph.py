@@ -17,6 +17,7 @@ from .governance import DeterministicPlanner, GovernedTools, InvocationContext, 
 from .harness import AgentHarness, HarnessError, HarnessErrorClass, HarnessEvent
 from .models import CompressionReport, ContextSnapshot, Diagnosis, Evidence, InvestigationResult, RunStatus, StageState, StartRunRequest, StepEvent
 from .reasoner import DeterministicReasoner, Reasoner
+from .resilience import ResiliencePolicy, ResilientToolExecutor
 from .skills import DeterministicSkillRouter, SkillCatalog, missing_required
 from .telemetry import metrics, stable_hash
 from .tools import ToolRegistry, build_governed_tools
@@ -49,7 +50,16 @@ class InvestigationGraph:
         harness: AgentHarness | None = None,
     ) -> None:
         self.tools = tools if isinstance(tools, GovernedTools) else build_governed_tools(tools)
-        self.harness = harness or AgentHarness(self.tools)
+        self.harness = harness or AgentHarness(
+            self.tools,
+            resilience=ResilientToolExecutor(ResiliencePolicy(
+                max_concurrency=max(1, int(os.getenv("AGENT_TOOL_CONCURRENCY", "8"))),
+                failure_threshold=max(1, int(os.getenv("AGENT_TOOL_CIRCUIT_FAILURES", "3"))),
+                recovery_seconds=max(0.1, float(os.getenv("AGENT_TOOL_CIRCUIT_RECOVERY", "5"))),
+                cache_ttl_seconds=max(0.0, float(os.getenv("AGENT_TOOL_CACHE_TTL", "2"))),
+                max_cache_entries=max(1, int(os.getenv("AGENT_TOOL_CACHE_ENTRIES", "1024"))),
+            )),
+        )
         self.reasoner = reasoner or DeterministicReasoner()
         self.catalog = catalog or SkillCatalog()
         self.router = DeterministicSkillRouter()
@@ -62,6 +72,8 @@ class InvestigationGraph:
             else os.getenv("AGENT_CONTEXT_COMPRESSION_ENABLED", "false").lower() in {"1", "true", "yes"}
         )
         self._sinks: dict[str, CallbackSink] = {}
+        self._specialist_limit = max(1, int(os.getenv("AGENT_SPECIALIST_CONCURRENCY", "4")))
+        self._provider_semaphore = asyncio.Semaphore(max(1, int(os.getenv("AGENT_PROVIDER_CONCURRENCY", "8"))))
 
     async def run(self, request: StartRunRequest, *, cancel_event: asyncio.Event | None = None) -> GraphState:
         """在请求 Deadline 内执行全部阶段并返回图状态。"""
@@ -131,6 +143,10 @@ class InvestigationGraph:
             manifest = self.catalog.get(state.skill.skill_id)
             if stage == "INVESTIGATE":
                 calls = self.planner.plan(state.plan, request.incident)
+                if request.degradation_level == "DEGRADED":
+                    calls = [call for call in calls if call.tool_name != "search_runbooks"]
+                elif request.degradation_level == "CRITICAL":
+                    calls = [call for call in calls if call.tool_name in {"query_metrics", "query_logs"}]
                 remaining_calls = max(0, min(request.limits.max_tool_calls, manifest.max_tool_calls) - state.tool_calls_used)
                 deadline = datetime.now(timezone.utc) + timedelta(seconds=min(request.limits.deadline_seconds, manifest.deadline_seconds))
                 if parent_deadline_at is not None:
@@ -144,10 +160,18 @@ class InvestigationGraph:
                     service_name=request.incident.service_name, environment=request.incident.environment,
                     trace_id=request.trace_id or str(request.run_id).replace("-", ""), stage="INVESTIGATE",
                 )
-                updates = await asyncio.gather(
-                    *(self._specialist(request, call, invocation, cancel_event=cancel_event) for call in calls)
-                )
-                return state.model_copy(update={"results": updates, "tool_calls_used": state.tool_calls_used + invocation.calls_used,
+                updates: list[InvestigationResult | None] = [None] * len(calls)
+                semaphore = asyncio.Semaphore(self._specialist_limit)
+
+                async def run_specialist(index: int, call: ToolCall) -> None:
+                    async with semaphore:
+                        updates[index] = await self._specialist(request, call, invocation, cancel_event=cancel_event)
+
+                async with asyncio.TaskGroup() as group:
+                    for index, call in enumerate(calls):
+                        group.create_task(run_specialist(index, call))
+                completed = [item for item in updates if item is not None]
+                return state.model_copy(update={"results": completed, "tool_calls_used": state.tool_calls_used + invocation.calls_used,
                     "token_usage": state.token_usage + invocation.tokens_used})
             if stage == "AGGREGATE":
                 ledger = ledger_from_results(state.results)
@@ -247,7 +271,8 @@ class InvestigationGraph:
                 diagnosis_evidence = state.evidence
                 if self.context_compression_enabled and state.compressed_context is not None:
                     diagnosis_evidence = context_items_to_evidence(state.compressed_context)
-                diagnosis = await self.reasoner.diagnose(request.incident, diagnosis_evidence, partial, request)
+                async with self._provider_semaphore:
+                    diagnosis = await self.reasoner.diagnose(request.incident, diagnosis_evidence, partial, request)
                 limitations = list(diagnosis.limitations)
                 ledger = EvidenceLedger(state.evidence)
                 invalid_citations = ledger.validate_citations(diagnosis.evidence_ids)
@@ -299,7 +324,8 @@ class InvestigationGraph:
                 cancel_event=cancel_event,
                 after_tool_call=record_harness_event,
             )
-            analysis = await self.reasoner.analyze(call.agent_name, request.incident, invocation.evidence, request)
+            async with self._provider_semaphore:
+                analysis = await self.reasoner.analyze(call.agent_name, request.incident, invocation.evidence, request)
             result = InvestigationResult(
                 agent=call.agent_name, summary=analysis.summary, confidence=analysis.confidence,
                 evidence=invocation.evidence,

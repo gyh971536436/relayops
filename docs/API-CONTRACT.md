@@ -112,7 +112,7 @@ POST /internal/v1/agent-tasks/{taskID}/complete
 POST /internal/v1/agent-tasks/{taskID}/fail
 ```
 
-无任务时 Claim 返回 204。Checkpoint 阶段为 `PLAN / INVESTIGATE / AGGREGATE / DIAGNOSE / COMPLETE / VERIFY`。任务更新必须携带领取它的 `worker_id`；租约过期的旧 Worker 不能继续提交。
+无任务时 Claim 返回 204。Checkpoint 阶段为 `PLAN / INVESTIGATE / AGGREGATE / DIAGNOSE / COMPLETE / VERIFY`。任务更新必须携带领取它的 `worker_id` 和 `fencing_token`；租约过期重领会增加 token，旧 Worker 的 Heartbeat、Checkpoint、Agent Step、Complete 和 Fail 返回 `409 CONFLICT`。
 
 用户可调用 `POST /api/v1/agent-runs/{runID}/cancel` 取消仍处于 PENDING/RUNNING 的调查。
 

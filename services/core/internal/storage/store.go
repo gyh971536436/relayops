@@ -18,7 +18,22 @@ import (
 	"github.com/relayops/relayops/services/core/internal/domain"
 )
 
-type Store struct{ pool *pgxpool.Pool }
+type Store struct {
+	pool           *pgxpool.Pool
+	agentScheduler AgentSchedulerPolicy
+}
+
+type AgentSchedulerPolicy struct {
+	GlobalActive  int
+	TenantActive  int
+	GlobalQueue   int
+	TenantQueue   int
+	AgingInterval time.Duration
+}
+
+func (s *Store) ConfigureAgentScheduler(policy AgentSchedulerPolicy) {
+	s.agentScheduler = policy
+}
 
 type PoolConfig struct {
 	MaxConns, MinConns                                                  int32

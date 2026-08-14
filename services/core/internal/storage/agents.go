@@ -9,6 +9,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/relayops/relayops/services/core/internal/domain"
+	"github.com/relayops/relayops/services/core/internal/scheduler"
 )
 
 func (s *Store) CreateAgentRun(ctx context.Context, userID, incidentID string, deadline time.Duration) (domain.AgentRun, domain.Incident, domain.RoomEvent, error) {
@@ -33,6 +34,42 @@ func (s *Store) CreateAgentRun(ctx context.Context, userID, incidentID string, d
 	if incident.Status == "CLOSED" || incident.Status == "RESOLVED" {
 		return domain.AgentRun{}, domain.Incident{}, domain.RoomEvent{}, domain.ErrConflict
 	}
+	tenantID := "default"
+	_ = tx.QueryRow(ctx, `SELECT tenant_id FROM alert_groups WHERE incident_id=$1 ORDER BY created_at LIMIT 1`, incident.ID).Scan(&tenantID)
+	policy := scheduler.Normalize(scheduler.Policy{
+		GlobalActive: s.agentScheduler.GlobalActive, TenantActive: s.agentScheduler.TenantActive,
+		GlobalQueue: s.agentScheduler.GlobalQueue, TenantQueue: s.agentScheduler.TenantQueue,
+		AgingInterval: s.agentScheduler.AgingInterval,
+	})
+	if _, err = tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext('relayops-agent-admission'))`); err != nil {
+		return domain.AgentRun{}, domain.Incident{}, domain.RoomEvent{}, err
+	}
+	var snapshot scheduler.Snapshot
+	if err = tx.QueryRow(ctx, `SELECT
+		count(*) FILTER(WHERE status='LEASED' AND lease_until>now()),
+		count(*) FILTER(WHERE tenant_id=$1 AND status='LEASED' AND lease_until>now()),
+		count(*) FILTER(WHERE status IN('PENDING','LEASED')),
+		count(*) FILTER(WHERE tenant_id=$1 AND status IN('PENDING','LEASED')) FROM agent_tasks`, tenantID).
+		Scan(&snapshot.GlobalActive, &snapshot.TenantActive, &snapshot.GlobalQueued, &snapshot.TenantQueued); err != nil {
+		return domain.AgentRun{}, domain.Incident{}, domain.RoomEvent{}, err
+	}
+	admission := scheduler.Admit(policy, incident.Severity, snapshot)
+	decision := "ADMITTED"
+	if !admission.Admitted {
+		decision = "REJECTED"
+	}
+	if _, err = tx.Exec(ctx, `INSERT INTO agent_admission_decisions(
+		tenant_id,incident_id,severity,decision,overload_level,reason,global_active,tenant_active)
+		VALUES($1,$2,$3,$4,$5,$6,$7,$8)`, tenantID, incident.ID, incident.Severity, decision,
+		admission.Level, admission.Reason, snapshot.GlobalActive, snapshot.TenantActive); err != nil {
+		return domain.AgentRun{}, domain.Incident{}, domain.RoomEvent{}, err
+	}
+	if !admission.Admitted {
+		if err = tx.Commit(ctx); err != nil {
+			return domain.AgentRun{}, domain.Incident{}, domain.RoomEvent{}, err
+		}
+		return domain.AgentRun{}, domain.Incident{}, domain.RoomEvent{}, domain.ErrOverloaded
+	}
 	var run domain.AgentRun
 	runID := uuid.NewString()
 	err = tx.QueryRow(ctx, `INSERT INTO agent_runs(id,incident_id,status,current_step,deadline_at)
@@ -54,8 +91,11 @@ func (s *Store) CreateAgentRun(ctx context.Context, userID, incidentID string, d
 		traceID = runTraceID(run.ID)
 	}
 	var taskID string
-	if err = tx.QueryRow(ctx, `INSERT INTO agent_tasks(agent_run_id,task_type,input_json,current_stage,max_attempts,deadline_at)
-		VALUES($1,'INVESTIGATION',$2,'QUEUED',3,$3) RETURNING id`, run.ID, agentTaskInput(run, incident, alertLabels, traceID), run.DeadlineAt).Scan(&taskID); err != nil {
+	if err = tx.QueryRow(ctx, `INSERT INTO agent_tasks(
+		agent_run_id,tenant_id,incident_id,severity,priority,degradation_level,task_type,input_json,current_stage,max_attempts,deadline_at)
+		VALUES($1,$2,$3,$4,$5,$6,'INVESTIGATION',$7,'QUEUED',3,$8) RETURNING id`, run.ID, tenantID,
+		incident.ID, incident.Severity, scheduler.BasePriority(incident.Severity), admission.Level,
+		agentTaskInput(run, incident, alertLabels, traceID, admission.Level), run.DeadlineAt).Scan(&taskID); err != nil {
 		return domain.AgentRun{}, domain.Incident{}, domain.RoomEvent{}, translate(err)
 	}
 	attributes, _ := json.Marshal(map[string]any{"status": "PENDING", "task_id": taskID})
@@ -75,7 +115,7 @@ func (s *Store) CreateAgentRun(ctx context.Context, userID, incidentID string, d
 }
 
 func (s *Store) RecordAgentStep(ctx context.Context, runID string, input domain.AgentStepInput) (domain.AgentStep, domain.RoomEvent, bool, error) {
-	if input.StepKey == "" || input.AgentName == "" || input.StepType == "" || input.Summary == "" {
+	if input.TaskID == "" || input.FencingToken < 1 || input.StepKey == "" || input.AgentName == "" || input.StepType == "" || input.Summary == "" {
 		return domain.AgentStep{}, domain.RoomEvent{}, false, domain.ErrInvalid
 	}
 	if input.OccurredAt.IsZero() {
@@ -86,6 +126,14 @@ func (s *Store) RecordAgentStep(ctx context.Context, runID string, input domain.
 		return domain.AgentStep{}, domain.RoomEvent{}, false, err
 	}
 	defer tx.Rollback(ctx)
+	var leaseValid bool
+	if err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM agent_tasks WHERE id=$1 AND agent_run_id=$2
+		AND status='LEASED' AND fencing_token=$3 AND lease_until>now())`, input.TaskID, runID, input.FencingToken).Scan(&leaseValid); err != nil {
+		return domain.AgentStep{}, domain.RoomEvent{}, false, err
+	}
+	if !leaseValid {
+		return domain.AgentStep{}, domain.RoomEvent{}, false, domain.ErrConflict
+	}
 	var roomID string
 	if err = tx.QueryRow(ctx, `SELECT r.id FROM agent_runs ar JOIN rooms r ON r.incident_id=ar.incident_id WHERE ar.id=$1 FOR UPDATE OF ar`, runID).Scan(&roomID); err != nil {
 		return domain.AgentStep{}, domain.RoomEvent{}, false, translate(err)

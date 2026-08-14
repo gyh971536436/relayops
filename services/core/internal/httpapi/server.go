@@ -852,6 +852,10 @@ func writeError(w http.ResponseWriter, err error, message string) {
 	case errors.Is(err, domain.ErrConflict):
 		status = http.StatusConflict
 		code = "CONFLICT"
+	case errors.Is(err, domain.ErrOverloaded):
+		status = http.StatusTooManyRequests
+		code = "OVERLOADED"
+		w.Header().Set("Retry-After", "5")
 	}
 	writeJSON(w, status, map[string]any{"error": map[string]string{"code": code, "message": message}})
 }

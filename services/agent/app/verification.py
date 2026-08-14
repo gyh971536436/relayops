@@ -36,7 +36,11 @@ class RecoveryVerifier:
             async with httpx.AsyncClient(timeout=3.0) as client:
                 headers={"X-RelayOps-Internal-Token": request.callback_token}
                 if request.trace_id: headers["traceparent"]=f"00-{request.trace_id}-0000000000000001-01"
-                response = await client.post(request.callback_url, headers=headers, json=event.model_dump(mode="json"))
+                payload = event.model_dump(mode="json") | {
+                    "task_id": str(request.task_id) if request.task_id else None,
+                    "fencing_token": request.fencing_token,
+                }
+                response = await client.post(request.callback_url, headers=headers, json=payload)
                 response.raise_for_status()
         except httpx.HTTPError:
             if request.callback_required:

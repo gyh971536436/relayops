@@ -24,7 +24,11 @@ class CallbackSink:
         # 回调丢失时禁止推进 Checkpoint。
         try:
             async with httpx.AsyncClient(timeout=3.0) as client:
-                response = await client.post(self.url, headers=headers, json=event.model_dump(mode="json"))
+                payload = event.model_dump(mode="json") | {
+                    "task_id": str(self.request.task_id) if self.request.task_id else None,
+                    "fencing_token": self.request.fencing_token,
+                }
+                response = await client.post(self.url, headers=headers, json=payload)
                 response.raise_for_status()
         except httpx.HTTPError:
             if self.required:
