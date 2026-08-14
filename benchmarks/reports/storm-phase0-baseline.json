@@ -6,8 +6,10 @@
     },
     "deliveries": 230,
     "duplicate_deliveries": 10,
-    "expected_alert_groups_after_phase2": 80,
-    "legacy_amplification_per_expected_group": 2.625,
+    "expected_alert_groups_after_phase2": 110,
+    "expected_incidents_after_phase2": 70,
+    "legacy_amplification_per_expected_group": 1.9091,
+    "legacy_amplification_per_expected_incident": 3.0,
     "legacy_projected_incidents": 210,
     "legacy_unique_fingerprints": 210,
     "unique_alert_events": 220
@@ -17,24 +19,24 @@
     "expectations_path": "benchmarks/reports/fixtures/alert-storm-v1.expected.json",
     "scale": 10,
     "seed": 20260814,
-    "sha256": "b15a8bcfdec8c6c771f78748cff0bcd674f98563f1a4e51d0f6937105fc54d02"
+    "sha256": "9020e8b9bc38190be1e87e2c2e55701a2fcc924a455712f8355fff75c6c7caaa"
   },
   "environment": {
     "platform": "macOS-26.5-x86_64-i386-64bit",
     "python": "3.12.2"
   },
-  "generated_at_unix": 1786678127,
+  "generated_at_unix": 1786680132,
   "generation": {
-    "duration_seconds": 0.002966,
-    "events_per_second": 77553.15
+    "duration_seconds": 0.003541,
+    "events_per_second": 64956.466
   },
   "git": {
-    "commit": "0c5c76600e88ffcc69b0cd3619a98cde849565c6",
+    "commit": "d963bae54aca3bd219d4ea1720eebb88745ff1b8",
     "worktree_dirty": true
   },
   "measurements": {
     "consumer_lag": {
-      "reason": "阶段 1 才建立 alerts.raw/normalized consumer",
+      "reason": "阶段 2 尚未采集 Kafka Offset Lag，计划在阶段 6 的容量压测中补齐",
       "status": "not_instrumented"
     },
     "database_pool": {
@@ -47,5 +49,5 @@
     }
   },
   "mode": "offline",
-  "schema_version": "storm-baseline/v1"
+  "schema_version": "storm-baseline/v2"
 }

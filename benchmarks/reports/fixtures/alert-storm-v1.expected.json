@@ -1,12 +1,14 @@
 {
   "delivery_count": 230,
-  "events_sha256": "b15a8bcfdec8c6c771f78748cff0bcd674f98563f1a4e51d0f6937105fc54d02",
+  "events_sha256": "9020e8b9bc38190be1e87e2c2e55701a2fcc924a455712f8355fff75c6c7caaa",
   "expectations": [
     {
       "delivery_index": 0,
       "event_id": "2229e8be-082f-57c9-9777-58946957a8bd",
       "expected_group_id": "tenant-1:staging:order:high-error-rate:batch-0",
       "expected_group_key": "tenant-1:staging:order:high-error-rate",
+      "expected_incident_id": "tenant-1:staging:order:high-error-rate:batch-0",
+      "expected_incident_key": "tenant-1:staging:order:high-error-rate",
       "expected_relation": "primary",
       "scenario": "exact_duplicate"
     },
@@ -15,6 +17,8 @@
       "event_id": "2229e8be-082f-57c9-9777-58946957a8bd",
       "expected_group_id": "tenant-1:staging:order:high-error-rate:batch-0",
       "expected_group_key": "tenant-1:staging:order:high-error-rate",
+      "expected_incident_id": "tenant-1:staging:order:high-error-rate:batch-0",
+      "expected_incident_key": "tenant-1:staging:order:high-error-rate",
       "expected_relation": "primary",
       "scenario": "exact_duplicate"
     },
@@ -23,6 +27,8 @@
       "event_id": "c7c4f942-c2d5-51ef-8b90-31adfc5b4645",
       "expected_group_id": "tenant-1:staging:payment:latency-high:batch-0",
       "expected_group_key": "tenant-1:staging:payment:latency-high",
+      "expected_incident_id": "tenant-1:staging:payment:latency-high:batch-0",
+      "expected_incident_key": "tenant-1:staging:payment:latency-high",
       "expected_relation": "primary",
       "scenario": "multi_instance"
     },
@@ -31,6 +37,8 @@
       "event_id": "5b11941a-b694-5524-b1d6-5ffc5d30cf20",
       "expected_group_id": "tenant-1:staging:payment:latency-high:batch-0",
       "expected_group_key": "tenant-1:staging:payment:latency-high",
+      "expected_incident_id": "tenant-1:staging:payment:latency-high:batch-0",
+      "expected_incident_key": "tenant-1:staging:payment:latency-high",
       "expected_relation": "primary",
       "scenario": "multi_instance"
     },
@@ -39,6 +47,8 @@
       "event_id": "d969af0a-305d-52ba-9d0b-d68d03137f87",
       "expected_group_id": "tenant-1:staging:payment:latency-high:batch-0",
       "expected_group_key": "tenant-1:staging:payment:latency-high",
+      "expected_incident_id": "tenant-1:staging:payment:latency-high:batch-0",
+      "expected_incident_key": "tenant-1:staging:payment:latency-high",
       "expected_relation": "primary",
       "scenario": "multi_instance"
     },
@@ -47,6 +57,8 @@
       "event_id": "61e7a24f-5258-5de4-9672-e387a960e760",
       "expected_group_id": "tenant-1:staging:payment:latency-high:batch-0",
       "expected_group_key": "tenant-1:staging:payment:latency-high",
+      "expected_incident_id": "tenant-1:staging:payment:latency-high:batch-0",
+      "expected_incident_key": "tenant-1:staging:payment:latency-high",
       "expected_relation": "primary",
       "scenario": "multi_instance"
     },
@@ -55,30 +67,38 @@
       "event_id": "0f85ae0f-660f-5f60-8ea4-3c96d50223a6",
       "expected_group_id": "tenant-1:staging:postgres:connection-pool-exhausted:batch-0",
       "expected_group_key": "tenant-1:staging:postgres:connection-pool-exhausted",
+      "expected_incident_id": "tenant-1:staging:postgres:connection-pool-exhausted:batch-0",
+      "expected_incident_key": "tenant-1:staging:postgres:connection-pool-exhausted",
       "expected_relation": "root",
       "scenario": "dependency_cascade"
     },
     {
       "delivery_index": 7,
       "event_id": "5b198450-fa07-5cef-9d35-51d1fc2fda1e",
-      "expected_group_id": "tenant-1:staging:postgres:connection-pool-exhausted:batch-0",
-      "expected_group_key": "tenant-1:staging:postgres:connection-pool-exhausted",
+      "expected_group_id": "tenant-1:staging:payment:dependency-timeout:batch-0",
+      "expected_group_key": "tenant-1:staging:payment:dependency-timeout",
+      "expected_incident_id": "tenant-1:staging:postgres:connection-pool-exhausted:batch-0",
+      "expected_incident_key": "tenant-1:staging:postgres:connection-pool-exhausted",
       "expected_relation": "symptom",
       "scenario": "dependency_cascade"
     },
     {
       "delivery_index": 8,
       "event_id": "020300d6-2827-5671-bcec-734ba42d1aea",
-      "expected_group_id": "tenant-1:staging:postgres:connection-pool-exhausted:batch-0",
-      "expected_group_key": "tenant-1:staging:postgres:connection-pool-exhausted",
+      "expected_group_id": "tenant-1:staging:order:dependency-timeout:batch-0",
+      "expected_group_key": "tenant-1:staging:order:dependency-timeout",
+      "expected_incident_id": "tenant-1:staging:postgres:connection-pool-exhausted:batch-0",
+      "expected_incident_key": "tenant-1:staging:postgres:connection-pool-exhausted",
       "expected_relation": "symptom",
       "scenario": "dependency_cascade"
     },
     {
       "delivery_index": 9,
       "event_id": "f52f732e-cf40-5a88-b888-2dd191b4ffc4",
-      "expected_group_id": "tenant-1:staging:postgres:connection-pool-exhausted:batch-0",
-      "expected_group_key": "tenant-1:staging:postgres:connection-pool-exhausted",
+      "expected_group_id": "tenant-1:staging:gateway:high-5xx:batch-0",
+      "expected_group_key": "tenant-1:staging:gateway:high-5xx",
+      "expected_incident_id": "tenant-1:staging:postgres:connection-pool-exhausted:batch-0",
+      "expected_incident_key": "tenant-1:staging:postgres:connection-pool-exhausted",
       "expected_relation": "symptom",
       "scenario": "dependency_cascade"
     },
@@ -87,6 +107,8 @@
       "event_id": "5961d376-ca53-584c-afee-552dda8bc051",
       "expected_group_id": "tenant-1:staging:inventory:queue-lag:batch-0",
       "expected_group_key": "tenant-1:staging:inventory:queue-lag",
+      "expected_incident_id": null,
+      "expected_incident_key": null,
       "expected_relation": "primary",
       "scenario": "out_of_order"
     },
@@ -95,6 +117,8 @@
       "event_id": "be707f2e-76a0-5e7f-87fd-a905baee6c28",
       "expected_group_id": "tenant-1:staging:inventory:queue-lag:batch-0",
       "expected_group_key": "tenant-1:staging:inventory:queue-lag",
+      "expected_incident_id": null,
+      "expected_incident_key": null,
       "expected_relation": "primary",
       "scenario": "out_of_order"
     },
@@ -103,6 +127,8 @@
       "event_id": "95b00753-c6e4-508c-95dd-3518cf8dd9b9",
       "expected_group_id": "tenant-1:staging:catalog:cpu-high:batch-0",
       "expected_group_key": "tenant-1:staging:catalog:cpu-high",
+      "expected_incident_id": "tenant-1:staging:catalog:cpu-high:batch-0",
+      "expected_incident_key": "tenant-1:staging:catalog:cpu-high",
       "expected_relation": "primary",
       "scenario": "delayed"
     },
@@ -111,6 +137,8 @@
       "event_id": "21c5def8-b573-59de-9e83-17f380fdc830",
       "expected_group_id": "tenant-hot:staging:search:request-timeout:batch-0",
       "expected_group_key": "tenant-hot:staging:search:request-timeout",
+      "expected_incident_id": "tenant-hot:staging:search:request-timeout:batch-0",
+      "expected_incident_key": "tenant-hot:staging:search:request-timeout",
       "expected_relation": "primary",
       "scenario": "hot_tenant"
     },
@@ -119,6 +147,8 @@
       "event_id": "e0837fcd-7526-5eb9-8246-9a26361d8940",
       "expected_group_id": "tenant-hot:staging:search:request-timeout:batch-0",
       "expected_group_key": "tenant-hot:staging:search:request-timeout",
+      "expected_incident_id": "tenant-hot:staging:search:request-timeout:batch-0",
+      "expected_incident_key": "tenant-hot:staging:search:request-timeout",
       "expected_relation": "primary",
       "scenario": "hot_tenant"
     },
@@ -127,6 +157,8 @@
       "event_id": "fe4ac13d-bfa7-56cc-be8f-1f09f29e67fc",
       "expected_group_id": "tenant-hot:staging:search:request-timeout:batch-0",
       "expected_group_key": "tenant-hot:staging:search:request-timeout",
+      "expected_incident_id": "tenant-hot:staging:search:request-timeout:batch-0",
+      "expected_incident_key": "tenant-hot:staging:search:request-timeout",
       "expected_relation": "primary",
       "scenario": "hot_tenant"
     },
@@ -135,6 +167,8 @@
       "event_id": "7453af3a-7534-5e30-bc35-036934363ce5",
       "expected_group_id": "tenant-hot:staging:search:request-timeout:batch-0",
       "expected_group_key": "tenant-hot:staging:search:request-timeout",
+      "expected_incident_id": "tenant-hot:staging:search:request-timeout:batch-0",
+      "expected_incident_key": "tenant-hot:staging:search:request-timeout",
       "expected_relation": "primary",
       "scenario": "hot_tenant"
     },
@@ -143,6 +177,8 @@
       "event_id": "1def4d1f-0ed0-5d62-a561-627043ca259f",
       "expected_group_id": "tenant-hot:staging:search:request-timeout:batch-0",
       "expected_group_key": "tenant-hot:staging:search:request-timeout",
+      "expected_incident_id": "tenant-hot:staging:search:request-timeout:batch-0",
+      "expected_incident_key": "tenant-hot:staging:search:request-timeout",
       "expected_relation": "primary",
       "scenario": "hot_tenant"
     },
@@ -151,6 +187,8 @@
       "event_id": "a5630940-e462-53e8-9aaf-e14b981db6b2",
       "expected_group_id": "tenant-hot:staging:search:request-timeout:batch-0",
       "expected_group_key": "tenant-hot:staging:search:request-timeout",
+      "expected_incident_id": "tenant-hot:staging:search:request-timeout:batch-0",
+      "expected_incident_key": "tenant-hot:staging:search:request-timeout",
       "expected_relation": "primary",
       "scenario": "hot_tenant"
     },
@@ -159,6 +197,8 @@
       "event_id": "93c6e11d-97ca-58a2-b078-618541bf369f",
       "expected_group_id": "tenant-hot:staging:search:request-timeout:batch-0",
       "expected_group_key": "tenant-hot:staging:search:request-timeout",
+      "expected_incident_id": "tenant-hot:staging:search:request-timeout:batch-0",
+      "expected_incident_key": "tenant-hot:staging:search:request-timeout",
       "expected_relation": "primary",
       "scenario": "hot_tenant"
     },
@@ -167,6 +207,8 @@
       "event_id": "80eae692-7844-5ef0-ab0c-edb7a2d60ddc",
       "expected_group_id": "tenant-hot:staging:search:request-timeout:batch-0",
       "expected_group_key": "tenant-hot:staging:search:request-timeout",
+      "expected_incident_id": "tenant-hot:staging:search:request-timeout:batch-0",
+      "expected_incident_key": "tenant-hot:staging:search:request-timeout",
       "expected_relation": "primary",
       "scenario": "hot_tenant"
     },
@@ -175,6 +217,8 @@
       "event_id": "4abd9c58-9d05-549f-b6d9-e22d5334ca3c",
       "expected_group_id": "tenant-cold-1:staging:search:request-timeout:batch-0",
       "expected_group_key": "tenant-cold-1:staging:search:request-timeout",
+      "expected_incident_id": "tenant-cold-1:staging:search:request-timeout:batch-0",
+      "expected_incident_key": "tenant-cold-1:staging:search:request-timeout",
       "expected_relation": "primary",
       "scenario": "hot_tenant"
     },
@@ -183,6 +227,8 @@
       "event_id": "84730efd-0380-51c6-870f-5b9adddedde2",
       "expected_group_id": "tenant-cold-2:staging:search:request-timeout:batch-0",
       "expected_group_key": "tenant-cold-2:staging:search:request-timeout",
+      "expected_incident_id": "tenant-cold-2:staging:search:request-timeout:batch-0",
+      "expected_incident_key": "tenant-cold-2:staging:search:request-timeout",
       "expected_relation": "primary",
       "scenario": "hot_tenant"
     },
@@ -191,6 +237,8 @@
       "event_id": "a6885411-cb19-563e-bb6d-3050960d5298",
       "expected_group_id": "tenant-2:staging:order:high-error-rate:batch-1",
       "expected_group_key": "tenant-2:staging:order:high-error-rate",
+      "expected_incident_id": "tenant-2:staging:order:high-error-rate:batch-1",
+      "expected_incident_key": "tenant-2:staging:order:high-error-rate",
       "expected_relation": "primary",
       "scenario": "exact_duplicate"
     },
@@ -199,6 +247,8 @@
       "event_id": "a6885411-cb19-563e-bb6d-3050960d5298",
       "expected_group_id": "tenant-2:staging:order:high-error-rate:batch-1",
       "expected_group_key": "tenant-2:staging:order:high-error-rate",
+      "expected_incident_id": "tenant-2:staging:order:high-error-rate:batch-1",
+      "expected_incident_key": "tenant-2:staging:order:high-error-rate",
       "expected_relation": "primary",
       "scenario": "exact_duplicate"
     },
@@ -207,6 +257,8 @@
       "event_id": "d140ab2e-257f-50c8-9aae-63cb2b22f021",
       "expected_group_id": "tenant-2:staging:payment:latency-high:batch-1",
       "expected_group_key": "tenant-2:staging:payment:latency-high",
+      "expected_incident_id": "tenant-2:staging:payment:latency-high:batch-1",
+      "expected_incident_key": "tenant-2:staging:payment:latency-high",
       "expected_relation": "primary",
       "scenario": "multi_instance"
     },
@@ -215,6 +267,8 @@
       "event_id": "83d89475-464f-5fdf-8dab-793164aaa68a",
       "expected_group_id": "tenant-2:staging:payment:latency-high:batch-1",
       "expected_group_key": "tenant-2:staging:payment:latency-high",
+      "expected_incident_id": "tenant-2:staging:payment:latency-high:batch-1",
+      "expected_incident_key": "tenant-2:staging:payment:latency-high",
       "expected_relation": "primary",
       "scenario": "multi_instance"
     },
@@ -223,6 +277,8 @@
       "event_id": "c8d1ad86-dfaf-5f48-a98a-0a53ff9399a2",
       "expected_group_id": "tenant-2:staging:payment:latency-high:batch-1",
       "expected_group_key": "tenant-2:staging:payment:latency-high",
+      "expected_incident_id": "tenant-2:staging:payment:latency-high:batch-1",
+      "expected_incident_key": "tenant-2:staging:payment:latency-high",
       "expected_relation": "primary",
       "scenario": "multi_instance"
     },
@@ -231,6 +287,8 @@
       "event_id": "9b0af8a9-21c8-5764-a0df-4d061ff26cfc",
       "expected_group_id": "tenant-2:staging:payment:latency-high:batch-1",
       "expected_group_key": "tenant-2:staging:payment:latency-high",
+      "expected_incident_id": "tenant-2:staging:payment:latency-high:batch-1",
+      "expected_incident_key": "tenant-2:staging:payment:latency-high",
       "expected_relation": "primary",
       "scenario": "multi_instance"
     },
@@ -239,30 +297,38 @@
       "event_id": "4ff69bdf-07c3-53d2-a429-41ade663bfe4",
       "expected_group_id": "tenant-2:staging:postgres:connection-pool-exhausted:batch-1",
       "expected_group_key": "tenant-2:staging:postgres:connection-pool-exhausted",
+      "expected_incident_id": "tenant-2:staging:postgres:connection-pool-exhausted:batch-1",
+      "expected_incident_key": "tenant-2:staging:postgres:connection-pool-exhausted",
       "expected_relation": "root",
       "scenario": "dependency_cascade"
     },
     {
       "delivery_index": 30,
       "event_id": "1801bbc9-1a38-5a57-b664-f5c9c74ffd81",
-      "expected_group_id": "tenant-2:staging:postgres:connection-pool-exhausted:batch-1",
-      "expected_group_key": "tenant-2:staging:postgres:connection-pool-exhausted",
+      "expected_group_id": "tenant-2:staging:payment:dependency-timeout:batch-1",
+      "expected_group_key": "tenant-2:staging:payment:dependency-timeout",
+      "expected_incident_id": "tenant-2:staging:postgres:connection-pool-exhausted:batch-1",
+      "expected_incident_key": "tenant-2:staging:postgres:connection-pool-exhausted",
       "expected_relation": "symptom",
       "scenario": "dependency_cascade"
     },
     {
       "delivery_index": 31,
       "event_id": "6d214fae-c78d-5f16-9be9-9b0fd27072c7",
-      "expected_group_id": "tenant-2:staging:postgres:connection-pool-exhausted:batch-1",
-      "expected_group_key": "tenant-2:staging:postgres:connection-pool-exhausted",
+      "expected_group_id": "tenant-2:staging:order:dependency-timeout:batch-1",
+      "expected_group_key": "tenant-2:staging:order:dependency-timeout",
+      "expected_incident_id": "tenant-2:staging:postgres:connection-pool-exhausted:batch-1",
+      "expected_incident_key": "tenant-2:staging:postgres:connection-pool-exhausted",
       "expected_relation": "symptom",
       "scenario": "dependency_cascade"
     },
     {
       "delivery_index": 32,
       "event_id": "96cfd56e-d54e-5d91-9b8b-18c474d9e16d",
-      "expected_group_id": "tenant-2:staging:postgres:connection-pool-exhausted:batch-1",
-      "expected_group_key": "tenant-2:staging:postgres:connection-pool-exhausted",
+      "expected_group_id": "tenant-2:staging:gateway:high-5xx:batch-1",
+      "expected_group_key": "tenant-2:staging:gateway:high-5xx",
+      "expected_incident_id": "tenant-2:staging:postgres:connection-pool-exhausted:batch-1",
+      "expected_incident_key": "tenant-2:staging:postgres:connection-pool-exhausted",
       "expected_relation": "symptom",
       "scenario": "dependency_cascade"
     },
@@ -271,6 +337,8 @@
       "event_id": "aad388c5-67e3-56eb-8750-9badf54aef9c",
       "expected_group_id": "tenant-2:staging:inventory:queue-lag:batch-1",
       "expected_group_key": "tenant-2:staging:inventory:queue-lag",
+      "expected_incident_id": null,
+      "expected_incident_key": null,
       "expected_relation": "primary",
       "scenario": "out_of_order"
     },
@@ -279,6 +347,8 @@
       "event_id": "d7e9b162-69cf-5da5-91b2-1946060dc465",
       "expected_group_id": "tenant-2:staging:inventory:queue-lag:batch-1",
       "expected_group_key": "tenant-2:staging:inventory:queue-lag",
+      "expected_incident_id": null,
+      "expected_incident_key": null,
       "expected_relation": "primary",
       "scenario": "out_of_order"
     },
@@ -287,6 +357,8 @@
       "event_id": "14fb055d-e672-5719-a0a4-ee49cba2ab27",
       "expected_group_id": "tenant-2:staging:catalog:cpu-high:batch-1",
       "expected_group_key": "tenant-2:staging:catalog:cpu-high",
+      "expected_incident_id": "tenant-2:staging:catalog:cpu-high:batch-1",
+      "expected_incident_key": "tenant-2:staging:catalog:cpu-high",
       "expected_relation": "primary",
       "scenario": "delayed"
     },
@@ -295,6 +367,8 @@
       "event_id": "06ad1abf-17d5-5834-be86-e00b736cf3f7",
       "expected_group_id": "tenant-hot:staging:search:request-timeout:batch-1",
       "expected_group_key": "tenant-hot:staging:search:request-timeout",
+      "expected_incident_id": "tenant-hot:staging:search:request-timeout:batch-1",
+      "expected_incident_key": "tenant-hot:staging:search:request-timeout",
       "expected_relation": "primary",
       "scenario": "hot_tenant"
     },
@@ -303,6 +377,8 @@
       "event_id": "3989b7ef-fda1-5d0e-8411-9a9b55cf77b7",
       "expected_group_id": "tenant-hot:staging:search:request-timeout:batch-1",
       "expected_group_key": "tenant-hot:staging:search:request-timeout",
+      "expected_incident_id": "tenant-hot:staging:search:request-timeout:batch-1",
+      "expected_incident_key": "tenant-hot:staging:search:request-timeout",
       "expected_relation": "primary",
       "scenario": "hot_tenant"
     },
@@ -311,6 +387,8 @@
       "event_id": "d4b825c8-8392-5e61-91c4-cf52ed5140a0",
       "expected_group_id": "tenant-hot:staging:search:request-timeout:batch-1",
       "expected_group_key": "tenant-hot:staging:search:request-timeout",
+      "expected_incident_id": "tenant-hot:staging:search:request-timeout:batch-1",
+      "expected_incident_key": "tenant-hot:staging:search:request-timeout",
       "expected_relation": "primary",
       "scenario": "hot_tenant"
     },
@@ -319,6 +397,8 @@
       "event_id": "2244ba3e-1afe-503a-92d1-1ddfbe8ef5cb",
       "expected_group_id": "tenant-hot:staging:search:request-timeout:batch-1",
       "expected_group_key": "tenant-hot:staging:search:request-timeout",
+      "expected_incident_id": "tenant-hot:staging:search:request-timeout:batch-1",
+      "expected_incident_key": "tenant-hot:staging:search:request-timeout",
       "expected_relation": "primary",
       "scenario": "hot_tenant"
     },
@@ -327,6 +407,8 @@
       "event_id": "479df41f-e154-51eb-83bf-95f1a9c0d48e",
       "expected_group_id": "tenant-hot:staging:search:request-timeout:batch-1",
       "expected_group_key": "tenant-hot:staging:search:request-timeout",
+      "expected_incident_id": "tenant-hot:staging:search:request-timeout:batch-1",
+      "expected_incident_key": "tenant-hot:staging:search:request-timeout",
       "expected_relation": "primary",
       "scenario": "hot_tenant"
     },
@@ -335,6 +417,8 @@
       "event_id": "8c60b97a-717d-52dd-9cb7-eb9033ee8113",
       "expected_group_id": "tenant-hot:staging:search:request-timeout:batch-1",
       "expected_group_key": "tenant-hot:staging:search:request-timeout",
+      "expected_incident_id": "tenant-hot:staging:search:request-timeout:batch-1",
+      "expected_incident_key": "tenant-hot:staging:search:request-timeout",
       "expected_relation": "primary",
       "scenario": "hot_tenant"
     },
@@ -343,6 +427,8 @@
       "event_id": "7a9430eb-855f-5d14-b24b-23cce1b19243",
       "expected_group_id": "tenant-hot:staging:search:request-timeout:batch-1",
       "expected_group_key": "tenant-hot:staging:search:request-timeout",
+      "expected_incident_id": "tenant-hot:staging:search:request-timeout:batch-1",
+      "expected_incident_key": "tenant-hot:staging:search:request-timeout",
       "expected_relation": "primary",
       "scenario": "hot_tenant"
     },
@@ -351,6 +437,8 @@
       "event_id": "ca90f0d7-7421-5860-aac0-3ac01049f8b1",
       "expected_group_id": "tenant-hot:staging:search:request-timeout:batch-1",
       "expected_group_key": "tenant-hot:staging:search:request-timeout",
+      "expected_incident_id": "tenant-hot:staging:search:request-timeout:batch-1",
+      "expected_incident_key": "tenant-hot:staging:search:request-timeout",
       "expected_relation": "primary",
       "scenario": "hot_tenant"
     },
@@ -359,6 +447,8 @@
       "event_id": "f470db9c-bfa6-5db9-9bd3-9cd370fba0e1",
       "expected_group_id": "tenant-cold-1:staging:search:request-timeout:batch-1",
       "expected_group_key": "tenant-cold-1:staging:search:request-timeout",
+      "expected_incident_id": "tenant-cold-1:staging:search:request-timeout:batch-1",
+      "expected_incident_key": "tenant-cold-1:staging:search:request-timeout",
       "expected_relation": "primary",
       "scenario": "hot_tenant"
     },
@@ -367,6 +457,8 @@
       "event_id": "d65f297a-a160-5084-99e0-e5da088f1088",
       "expected_group_id": "tenant-cold-2:staging:search:request-timeout:batch-1",
       "expected_group_key": "tenant-cold-2:staging:search:request-timeout",
+      "expected_incident_id": "tenant-cold-2:staging:search:request-timeout:batch-1",
+      "expected_incident_key": "tenant-cold-2:staging:search:request-timeout",
       "expected_relation": "primary",
       "scenario": "hot_tenant"
     },
@@ -375,6 +467,8 @@
       "event_id": "c980a608-2b31-5c1c-80b7-d5adc2955202",
       "expected_group_id": "tenant-3:staging:order:high-error-rate:batch-2",
       "expected_group_key": "tenant-3:staging:order:high-error-rate",
+      "expected_incident_id": "tenant-3:staging:order:high-error-rate:batch-2",
+      "expected_incident_key": "tenant-3:staging:order:high-error-rate",
       "expected_relation": "primary",
       "scenario": "exact_duplicate"
     },
@@ -383,6 +477,8 @@
       "event_id": "c980a608-2b31-5c1c-80b7-d5adc2955202",
       "expected_group_id": "tenant-3:staging:order:high-error-rate:batch-2",
       "expected_group_key": "tenant-3:staging:order:high-error-rate",
+      "expected_incident_id": "tenant-3:staging:order:high-error-rate:batch-2",
+      "expected_incident_key": "tenant-3:staging:order:high-error-rate",
       "expected_relation": "primary",
       "scenario": "exact_duplicate"
     },
@@ -391,6 +487,8 @@
       "event_id": "2f2af364-6c31-5dbd-a00f-ec2577fda81c",
       "expected_group_id": "tenant-3:staging:payment:latency-high:batch-2",
       "expected_group_key": "tenant-3:staging:payment:latency-high",
+      "expected_incident_id": "tenant-3:staging:payment:latency-high:batch-2",
+      "expected_incident_key": "tenant-3:staging:payment:latency-high",
       "expected_relation": "primary",
       "scenario": "multi_instance"
     },
@@ -399,6 +497,8 @@
       "event_id": "2ab96c62-dca2-5961-87e7-fecbe9fb0745",
       "expected_group_id": "tenant-3:staging:payment:latency-high:batch-2",
       "expected_group_key": "tenant-3:staging:payment:latency-high",
+      "expected_incident_id": "tenant-3:staging:payment:latency-high:batch-2",
+      "expected_incident_key": "tenant-3:staging:payment:latency-high",
       "expected_relation": "primary",
       "scenario": "multi_instance"
     },
@@ -407,6 +507,8 @@
       "event_id": "398ba7d4-4987-508c-b942-813e6694ea92",
       "expected_group_id": "tenant-3:staging:payment:latency-high:batch-2",
       "expected_group_key": "tenant-3:staging:payment:latency-high",
+      "expected_incident_id": "tenant-3:staging:payment:latency-high:batch-2",
+      "expected_incident_key": "tenant-3:staging:payment:latency-high",
       "expected_relation": "primary",
       "scenario": "multi_instance"
     },
@@ -415,6 +517,8 @@
       "event_id": "499a21bc-0652-5915-8780-c51c0a76b51b",
       "expected_group_id": "tenant-3:staging:payment:latency-high:batch-2",
       "expected_group_key": "tenant-3:staging:payment:latency-high",
+      "expected_incident_id": "tenant-3:staging:payment:latency-high:batch-2",
+      "expected_incident_key": "tenant-3:staging:payment:latency-high",
       "expected_relation": "primary",
       "scenario": "multi_instance"
     },
@@ -423,30 +527,38 @@
       "event_id": "db16cc2b-af03-5842-a4db-8fe61a56d1f7",
       "expected_group_id": "tenant-3:staging:postgres:connection-pool-exhausted:batch-2",
       "expected_group_key": "tenant-3:staging:postgres:connection-pool-exhausted",
+      "expected_incident_id": "tenant-3:staging:postgres:connection-pool-exhausted:batch-2",
+      "expected_incident_key": "tenant-3:staging:postgres:connection-pool-exhausted",
       "expected_relation": "root",
       "scenario": "dependency_cascade"
     },
     {
       "delivery_index": 53,
       "event_id": "ec2c727a-50e4-5df3-b0de-e016977b75e3",
-      "expected_group_id": "tenant-3:staging:postgres:connection-pool-exhausted:batch-2",
-      "expected_group_key": "tenant-3:staging:postgres:connection-pool-exhausted",
+      "expected_group_id": "tenant-3:staging:payment:dependency-timeout:batch-2",
+      "expected_group_key": "tenant-3:staging:payment:dependency-timeout",
+      "expected_incident_id": "tenant-3:staging:postgres:connection-pool-exhausted:batch-2",
+      "expected_incident_key": "tenant-3:staging:postgres:connection-pool-exhausted",
       "expected_relation": "symptom",
       "scenario": "dependency_cascade"
     },
     {
       "delivery_index": 54,
       "event_id": "387e06b9-fd6c-57a3-b213-0527b81c6537",
-      "expected_group_id": "tenant-3:staging:postgres:connection-pool-exhausted:batch-2",
-      "expected_group_key": "tenant-3:staging:postgres:connection-pool-exhausted",
+      "expected_group_id": "tenant-3:staging:order:dependency-timeout:batch-2",
+      "expected_group_key": "tenant-3:staging:order:dependency-timeout",
+      "expected_incident_id": "tenant-3:staging:postgres:connection-pool-exhausted:batch-2",
+      "expected_incident_key": "tenant-3:staging:postgres:connection-pool-exhausted",
       "expected_relation": "symptom",
       "scenario": "dependency_cascade"
     },
     {
       "delivery_index": 55,
       "event_id": "347bb0db-ac7b-590e-bf54-fa8072f036ed",
-      "expected_group_id": "tenant-3:staging:postgres:connection-pool-exhausted:batch-2",
-      "expected_group_key": "tenant-3:staging:postgres:connection-pool-exhausted",
+      "expected_group_id": "tenant-3:staging:gateway:high-5xx:batch-2",
+      "expected_group_key": "tenant-3:staging:gateway:high-5xx",
+      "expected_incident_id": "tenant-3:staging:postgres:connection-pool-exhausted:batch-2",
+      "expected_incident_key": "tenant-3:staging:postgres:connection-pool-exhausted",
       "expected_relation": "symptom",
       "scenario": "dependency_cascade"
     },
@@ -455,6 +567,8 @@
       "event_id": "e9f28b18-be2b-56ff-b948-7a0d08478fb4",
       "expected_group_id": "tenant-3:staging:inventory:queue-lag:batch-2",
       "expected_group_key": "tenant-3:staging:inventory:queue-lag",
+      "expected_incident_id": null,
+      "expected_incident_key": null,
       "expected_relation": "primary",
       "scenario": "out_of_order"
     },
@@ -463,6 +577,8 @@
       "event_id": "bdec1396-1b31-5adb-bf21-132d2829548d",
       "expected_group_id": "tenant-3:staging:inventory:queue-lag:batch-2",
       "expected_group_key": "tenant-3:staging:inventory:queue-lag",
+      "expected_incident_id": null,
+      "expected_incident_key": null,
       "expected_relation": "primary",
       "scenario": "out_of_order"
     },
@@ -471,6 +587,8 @@
       "event_id": "c58a7e69-5b48-59ab-859f-5ce3beac521d",
       "expected_group_id": "tenant-3:staging:catalog:cpu-high:batch-2",
       "expected_group_key": "tenant-3:staging:catalog:cpu-high",
+      "expected_incident_id": "tenant-3:staging:catalog:cpu-high:batch-2",
+      "expected_incident_key": "tenant-3:staging:catalog:cpu-high",
       "expected_relation": "primary",
       "scenario": "delayed"
     },
@@ -479,6 +597,8 @@
       "event_id": "bd0242d7-fe6a-5d58-ab73-950060b157e2",
       "expected_group_id": "tenant-hot:staging:search:request-timeout:batch-2",
       "expected_group_key": "tenant-hot:staging:search:request-timeout",
+      "expected_incident_id": "tenant-hot:staging:search:request-timeout:batch-2",
+      "expected_incident_key": "tenant-hot:staging:search:request-timeout",
       "expected_relation": "primary",
       "scenario": "hot_tenant"
     },
@@ -487,6 +607,8 @@
       "event_id": "264c586d-e6a0-50b2-a65b-81f224dc1707",
       "expected_group_id": "tenant-hot:staging:search:request-timeout:batch-2",
       "expected_group_key": "tenant-hot:staging:search:request-timeout",
+      "expected_incident_id": "tenant-hot:staging:search:request-timeout:batch-2",
+      "expected_incident_key": "tenant-hot:staging:search:request-timeout",
       "expected_relation": "primary",
       "scenario": "hot_tenant"
     },
@@ -495,6 +617,8 @@
       "event_id": "f80c90e9-3c6f-5b40-bc20-bdc691ec50f6",
       "expected_group_id": "tenant-hot:staging:search:request-timeout:batch-2",
       "expected_group_key": "tenant-hot:staging:search:request-timeout",
+      "expected_incident_id": "tenant-hot:staging:search:request-timeout:batch-2",
+      "expected_incident_key": "tenant-hot:staging:search:request-timeout",
       "expected_relation": "primary",
       "scenario": "hot_tenant"
     },
@@ -503,6 +627,8 @@
       "event_id": "39a08012-655d-5204-b65a-98dea35a016c",
       "expected_group_id": "tenant-hot:staging:search:request-timeout:batch-2",
       "expected_group_key": "tenant-hot:staging:search:request-timeout",
+      "expected_incident_id": "tenant-hot:staging:search:request-timeout:batch-2",
+      "expected_incident_key": "tenant-hot:staging:search:request-timeout",
       "expected_relation": "primary",
       "scenario": "hot_tenant"
     },
@@ -511,6 +637,8 @@
       "event_id": "7dba925d-084b-5046-8c8e-236b350a1d66",
       "expected_group_id": "tenant-hot:staging:search:request-timeout:batch-2",
       "expected_group_key": "tenant-hot:staging:search:request-timeout",
+      "expected_incident_id": "tenant-hot:staging:search:request-timeout:batch-2",
+      "expected_incident_key": "tenant-hot:staging:search:request-timeout",
       "expected_relation": "primary",
       "scenario": "hot_tenant"
     },
@@ -519,6 +647,8 @@
       "event_id": "efd5c80d-d472-5ecc-88c3-d8a3dcd7985f",
       "expected_group_id": "tenant-hot:staging:search:request-timeout:batch-2",
       "expected_group_key": "tenant-hot:staging:search:request-timeout",
+      "expected_incident_id": "tenant-hot:staging:search:request-timeout:batch-2",
+      "expected_incident_key": "tenant-hot:staging:search:request-timeout",
       "expected_relation": "primary",
       "scenario": "hot_tenant"
     },
@@ -527,6 +657,8 @@
       "event_id": "9ae22127-59c0-5346-91f8-ab93cd24f7aa",
       "expected_group_id": "tenant-hot:staging:search:request-timeout:batch-2",
       "expected_group_key": "tenant-hot:staging:search:request-timeout",
+      "expected_incident_id": "tenant-hot:staging:search:request-timeout:batch-2",
+      "expected_incident_key": "tenant-hot:staging:search:request-timeout",
       "expected_relation": "primary",
       "scenario": "hot_tenant"
     },
@@ -535,6 +667,8 @@
       "event_id": "fb4457ba-156a-56bf-a6bf-2f0794369309",
       "expected_group_id": "tenant-hot:staging:search:request-timeout:batch-2",
       "expected_group_key": "tenant-hot:staging:search:request-timeout",
+      "expected_incident_id": "tenant-hot:staging:search:request-timeout:batch-2",
+      "expected_incident_key": "tenant-hot:staging:search:request-timeout",
       "expected_relation": "primary",
       "scenario": "hot_tenant"
     },
@@ -543,6 +677,8 @@
       "event_id": "fc952014-45e2-5a05-8403-e1e888919e23",
       "expected_group_id": "tenant-cold-1:staging:search:request-timeout:batch-2",
       "expected_group_key": "tenant-cold-1:staging:search:request-timeout",
+      "expected_incident_id": "tenant-cold-1:staging:search:request-timeout:batch-2",
+      "expected_incident_key": "tenant-cold-1:staging:search:request-timeout",
       "expected_relation": "primary",
       "scenario": "hot_tenant"
     },
@@ -551,6 +687,8 @@
       "event_id": "74fe262e-e3e2-51f2-a8da-03dfa05dfbef",
       "expected_group_id": "tenant-cold-2:staging:search:request-timeout:batch-2",
       "expected_group_key": "tenant-cold-2:staging:search:request-timeout",
+      "expected_incident_id": "tenant-cold-2:staging:search:request-timeout:batch-2",
+      "expected_incident_key": "tenant-cold-2:staging:search:request-timeout",
       "expected_relation": "primary",
       "scenario": "hot_tenant"
     },
@@ -559,6 +697,8 @@
       "event_id": "d5c9464f-6c63-5434-90aa-9c7b9bb88d10",
       "expected_group_id": "tenant-1:staging:order:high-error-rate:batch-3",
       "expected_group_key": "tenant-1:staging:order:high-error-rate",
+      "expected_incident_id": "tenant-1:staging:order:high-error-rate:batch-3",
+      "expected_incident_key": "tenant-1:staging:order:high-error-rate",
       "expected_relation": "primary",
       "scenario": "exact_duplicate"
     },
@@ -567,6 +707,8 @@
       "event_id": "d5c9464f-6c63-5434-90aa-9c7b9bb88d10",
       "expected_group_id": "tenant-1:staging:order:high-error-rate:batch-3",
       "expected_group_key": "tenant-1:staging:order:high-error-rate",
+      "expected_incident_id": "tenant-1:staging:order:high-error-rate:batch-3",
+      "expected_incident_key": "tenant-1:staging:order:high-error-rate",
       "expected_relation": "primary",
       "scenario": "exact_duplicate"
     },
@@ -575,6 +717,8 @@
       "event_id": "c8fc7282-5952-579e-9c02-8deb27f0cde0",
       "expected_group_id": "tenant-1:staging:payment:latency-high:batch-3",
       "expected_group_key": "tenant-1:staging:payment:latency-high",
+      "expected_incident_id": "tenant-1:staging:payment:latency-high:batch-3",
+      "expected_incident_key": "tenant-1:staging:payment:latency-high",
       "expected_relation": "primary",
       "scenario": "multi_instance"
     },
@@ -583,6 +727,8 @@
       "event_id": "5586f493-8600-5aa9-88b6-a1fe04a45c00",
       "expected_group_id": "tenant-1:staging:payment:latency-high:batch-3",
       "expected_group_key": "tenant-1:staging:payment:latency-high",
+      "expected_incident_id": "tenant-1:staging:payment:latency-high:batch-3",
+      "expected_incident_key": "tenant-1:staging:payment:latency-high",
       "expected_relation": "primary",
       "scenario": "multi_instance"
     },
@@ -591,6 +737,8 @@
       "event_id": "2266be04-716b-5287-9571-3f55bef73520",
       "expected_group_id": "tenant-1:staging:payment:latency-high:batch-3",
       "expected_group_key": "tenant-1:staging:payment:latency-high",
+      "expected_incident_id": "tenant-1:staging:payment:latency-high:batch-3",
+      "expected_incident_key": "tenant-1:staging:payment:latency-high",
       "expected_relation": "primary",
       "scenario": "multi_instance"
     },
@@ -599,6 +747,8 @@
       "event_id": "c742465b-f9cc-5487-bd40-37e87493df8b",
       "expected_group_id": "tenant-1:staging:payment:latency-high:batch-3",
       "expected_group_key": "tenant-1:staging:payment:latency-high",
+      "expected_incident_id": "tenant-1:staging:payment:latency-high:batch-3",
+      "expected_incident_key": "tenant-1:staging:payment:latency-high",
       "expected_relation": "primary",
       "scenario": "multi_instance"
     },
@@ -607,30 +757,38 @@
       "event_id": "263ce784-8126-5dce-96a1-198bc2c5efc1",
       "expected_group_id": "tenant-1:staging:postgres:connection-pool-exhausted:batch-3",
       "expected_group_key": "tenant-1:staging:postgres:connection-pool-exhausted",
+      "expected_incident_id": "tenant-1:staging:postgres:connection-pool-exhausted:batch-3",
+      "expected_incident_key": "tenant-1:staging:postgres:connection-pool-exhausted",
       "expected_relation": "root",
       "scenario": "dependency_cascade"
     },
     {
       "delivery_index": 76,
       "event_id": "2f883142-34d1-55da-ae68-a3d355889863",
-      "expected_group_id": "tenant-1:staging:postgres:connection-pool-exhausted:batch-3",
-      "expected_group_key": "tenant-1:staging:postgres:connection-pool-exhausted",
+      "expected_group_id": "tenant-1:staging:payment:dependency-timeout:batch-3",
+      "expected_group_key": "tenant-1:staging:payment:dependency-timeout",
+      "expected_incident_id": "tenant-1:staging:postgres:connection-pool-exhausted:batch-3",
+      "expected_incident_key": "tenant-1:staging:postgres:connection-pool-exhausted",
       "expected_relation": "symptom",
       "scenario": "dependency_cascade"
     },
     {
       "delivery_index": 77,
       "event_id": "4fe84348-7c54-5c98-8b2c-6f45bbd98c08",
-      "expected_group_id": "tenant-1:staging:postgres:connection-pool-exhausted:batch-3",
-      "expected_group_key": "tenant-1:staging:postgres:connection-pool-exhausted",
+      "expected_group_id": "tenant-1:staging:order:dependency-timeout:batch-3",
+      "expected_group_key": "tenant-1:staging:order:dependency-timeout",
+      "expected_incident_id": "tenant-1:staging:postgres:connection-pool-exhausted:batch-3",
+      "expected_incident_key": "tenant-1:staging:postgres:connection-pool-exhausted",
       "expected_relation": "symptom",
       "scenario": "dependency_cascade"
     },
     {
       "delivery_index": 78,
       "event_id": "8e7feccc-b637-596a-ab63-df6fee43ab7c",
-      "expected_group_id": "tenant-1:staging:postgres:connection-pool-exhausted:batch-3",
-      "expected_group_key": "tenant-1:staging:postgres:connection-pool-exhausted",
+      "expected_group_id": "tenant-1:staging:gateway:high-5xx:batch-3",
+      "expected_group_key": "tenant-1:staging:gateway:high-5xx",
+      "expected_incident_id": "tenant-1:staging:postgres:connection-pool-exhausted:batch-3",
+      "expected_incident_key": "tenant-1:staging:postgres:connection-pool-exhausted",
       "expected_relation": "symptom",
       "scenario": "dependency_cascade"
     },
@@ -639,6 +797,8 @@
       "event_id": "7f1d5465-572d-5fcc-ba84-6385e6ec044b",
       "expected_group_id": "tenant-1:staging:inventory:queue-lag:batch-3",
       "expected_group_key": "tenant-1:staging:inventory:queue-lag",
+      "expected_incident_id": null,
+      "expected_incident_key": null,
       "expected_relation": "primary",
       "scenario": "out_of_order"
     },
@@ -647,6 +807,8 @@
       "event_id": "4c9334d6-4492-5d8a-9278-b4bb47c9c4eb",
       "expected_group_id": "tenant-1:staging:inventory:queue-lag:batch-3",
       "expected_group_key": "tenant-1:staging:inventory:queue-lag",
+      "expected_incident_id": null,
+      "expected_incident_key": null,
       "expected_relation": "primary",
       "scenario": "out_of_order"
     },
@@ -655,6 +817,8 @@
       "event_id": "13dd651b-39cf-5bf1-8bf7-4c75c358fd36",
       "expected_group_id": "tenant-1:staging:catalog:cpu-high:batch-3",
       "expected_group_key": "tenant-1:staging:catalog:cpu-high",
+      "expected_incident_id": "tenant-1:staging:catalog:cpu-high:batch-3",
+      "expected_incident_key": "tenant-1:staging:catalog:cpu-high",
       "expected_relation": "primary",
       "scenario": "delayed"
     },
@@ -663,6 +827,8 @@
       "event_id": "3ba87fce-2de4-516f-be35-b83363c0bdc9",
       "expected_group_id": "tenant-hot:staging:search:request-timeout:batch-3",
       "expected_group_key": "tenant-hot:staging:search:request-timeout",
+      "expected_incident_id": "tenant-hot:staging:search:request-timeout:batch-3",
+      "expected_incident_key": "tenant-hot:staging:search:request-timeout",
       "expected_relation": "primary",
       "scenario": "hot_tenant"
     },
@@ -671,6 +837,8 @@
       "event_id": "e08dfcf3-2148-58cf-bb1b-df437444fcd3",
       "expected_group_id": "tenant-hot:staging:search:request-timeout:batch-3",
       "expected_group_key": "tenant-hot:staging:search:request-timeout",
+      "expected_incident_id": "tenant-hot:staging:search:request-timeout:batch-3",
+      "expected_incident_key": "tenant-hot:staging:search:request-timeout",
       "expected_relation": "primary",
       "scenario": "hot_tenant"
     },
@@ -679,6 +847,8 @@
       "event_id": "0a29d8e9-d00f-590b-8e67-254b885f53ff",
       "expected_group_id": "tenant-hot:staging:search:request-timeout:batch-3",
       "expected_group_key": "tenant-hot:staging:search:request-timeout",
+      "expected_incident_id": "tenant-hot:staging:search:request-timeout:batch-3",
+      "expected_incident_key": "tenant-hot:staging:search:request-timeout",
       "expected_relation": "primary",
       "scenario": "hot_tenant"
     },
@@ -687,6 +857,8 @@
       "event_id": "29d27db9-e4b5-5665-bbee-d773f544a131",
       "expected_group_id": "tenant-hot:staging:search:request-timeout:batch-3",
       "expected_group_key": "tenant-hot:staging:search:request-timeout",
+      "expected_incident_id": "tenant-hot:staging:search:request-timeout:batch-3",
+      "expected_incident_key": "tenant-hot:staging:search:request-timeout",
       "expected_relation": "primary",
       "scenario": "hot_tenant"
     },
@@ -695,6 +867,8 @@
       "event_id": "5c6a404f-4187-556a-9fc3-71a47f470409",
       "expected_group_id": "tenant-hot:staging:search:request-timeout:batch-3",
       "expected_group_key": "tenant-hot:staging:search:request-timeout",
+      "expected_incident_id": "tenant-hot:staging:search:request-timeout:batch-3",
+      "expected_incident_key": "tenant-hot:staging:search:request-timeout",
       "expected_relation": "primary",
       "scenario": "hot_tenant"
     },
@@ -703,6 +877,8 @@
       "event_id": "5ef3a476-6f41-5671-982b-036c44488c0b",
       "expected_group_id": "tenant-hot:staging:search:request-timeout:batch-3",
       "expected_group_key": "tenant-hot:staging:search:request-timeout",
+      "expected_incident_id": "tenant-hot:staging:search:request-timeout:batch-3",
+      "expected_incident_key": "tenant-hot:staging:search:request-timeout",
       "expected_relation": "primary",
       "scenario": "hot_tenant"
     },
@@ -711,6 +887,8 @@
       "event_id": "b38c34d5-6f36-51be-bde1-54319f2fa372",
       "expected_group_id": "tenant-hot:staging:search:request-timeout:batch-3",
       "expected_group_key": "tenant-hot:staging:search:request-timeout",
+      "expected_incident_id": "tenant-hot:staging:search:request-timeout:batch-3",
+      "expected_incident_key": "tenant-hot:staging:search:request-timeout",
       "expected_relation": "primary",
       "scenario": "hot_tenant"
     },
@@ -719,6 +897,8 @@
       "event_id": "258a8a5f-0104-5c49-8b3c-e648b443ec0c",
       "expected_group_id": "tenant-hot:staging:search:request-timeout:batch-3",
       "expected_group_key": "tenant-hot:staging:search:request-timeout",
+      "expected_incident_id": "tenant-hot:staging:search:request-timeout:batch-3",
+      "expected_incident_key": "tenant-hot:staging:search:request-timeout",
       "expected_relation": "primary",
       "scenario": "hot_tenant"
     },
@@ -727,6 +907,8 @@
       "event_id": "53e52bf8-a720-5663-88af-151e3edab0aa",
       "expected_group_id": "tenant-cold-1:staging:search:request-timeout:batch-3",
       "expected_group_key": "tenant-cold-1:staging:search:request-timeout",
+      "expected_incident_id": "tenant-cold-1:staging:search:request-timeout:batch-3",
+      "expected_incident_key": "tenant-cold-1:staging:search:request-timeout",
       "expected_relation": "primary",
       "scenario": "hot_tenant"
     },
@@ -735,6 +917,8 @@
       "event_id": "aeefa163-289f-504b-82a1-b89fbf8351f0",
       "expected_group_id": "tenant-cold-2:staging:search:request-timeout:batch-3",
       "expected_group_key": "tenant-cold-2:staging:search:request-timeout",
+      "expected_incident_id": "tenant-cold-2:staging:search:request-timeout:batch-3",
+      "expected_incident_key": "tenant-cold-2:staging:search:request-timeout",
       "expected_relation": "primary",
       "scenario": "hot_tenant"
     },
@@ -743,6 +927,8 @@
       "event_id": "44288966-7c9d-5fdc-a307-2dcbc53a7d54",
       "expected_group_id": "tenant-2:staging:order:high-error-rate:batch-4",
       "expected_group_key": "tenant-2:staging:order:high-error-rate",
+      "expected_incident_id": "tenant-2:staging:order:high-error-rate:batch-4",
+      "expected_incident_key": "tenant-2:staging:order:high-error-rate",
       "expected_relation": "primary",
       "scenario": "exact_duplicate"
     },
@@ -751,6 +937,8 @@
       "event_id": "44288966-7c9d-5fdc-a307-2dcbc53a7d54",
       "expected_group_id": "tenant-2:staging:order:high-error-rate:batch-4",
       "expected_group_key": "tenant-2:staging:order:high-error-rate",
+      "expected_incident_id": "tenant-2:staging:order:high-error-rate:batch-4",
+      "expected_incident_key": "tenant-2:staging:order:high-error-rate",
       "expected_relation": "primary",
       "scenario": "exact_duplicate"
     },
@@ -759,6 +947,8 @@
       "event_id": "8540f821-98c1-5ba1-9186-ae9006629c8c",
       "expected_group_id": "tenant-2:staging:payment:latency-high:batch-4",
       "expected_group_key": "tenant-2:staging:payment:latency-high",
+      "expected_incident_id": "tenant-2:staging:payment:latency-high:batch-4",
+      "expected_incident_key": "tenant-2:staging:payment:latency-high",
       "expected_relation": "primary",
       "scenario": "multi_instance"
     },
@@ -767,6 +957,8 @@
       "event_id": "d24d752f-1dbe-5e0e-a6b3-5153f082ead4",
       "expected_group_id": "tenant-2:staging:payment:latency-high:batch-4",
       "expected_group_key": "tenant-2:staging:payment:latency-high",
+      "expected_incident_id": "tenant-2:staging:payment:latency-high:batch-4",
+      "expected_incident_key": "tenant-2:staging:payment:latency-high",
       "expected_relation": "primary",
       "scenario": "multi_instance"
     },
@@ -775,6 +967,8 @@
       "event_id": "54c9123d-3dfc-5e3f-a199-288e04088c6e",
       "expected_group_id": "tenant-2:staging:payment:latency-high:batch-4",
       "expected_group_key": "tenant-2:staging:payment:latency-high",
+      "expected_incident_id": "tenant-2:staging:payment:latency-high:batch-4",
+      "expected_incident_key": "tenant-2:staging:payment:latency-high",
       "expected_relation": "primary",
       "scenario": "multi_instance"
     },
@@ -783,6 +977,8 @@
       "event_id": "9ce9fa7b-25e2-5846-af99-7c373b7bf1c1",
       "expected_group_id": "tenant-2:staging:payment:latency-high:batch-4",
       "expected_group_key": "tenant-2:staging:payment:latency-high",
+      "expected_incident_id": "tenant-2:staging:payment:latency-high:batch-4",
+      "expected_incident_key": "tenant-2:staging:payment:latency-high",
       "expected_relation": "primary",
       "scenario": "multi_instance"
     },
@@ -791,30 +987,38 @@
       "event_id": "eadef458-0af4-58a7-be78-94ab94410871",
       "expected_group_id": "tenant-2:staging:postgres:connection-pool-exhausted:batch-4",
       "expected_group_key": "tenant-2:staging:postgres:connection-pool-exhausted",
+      "expected_incident_id": "tenant-2:staging:postgres:connection-pool-exhausted:batch-4",
+      "expected_incident_key": "tenant-2:staging:postgres:connection-pool-exhausted",
       "expected_relation": "root",
       "scenario": "dependency_cascade"
     },
     {
       "delivery_index": 99,
       "event_id": "3864c82e-1685-5fdb-846a-b910ee4e91a9",
-      "expected_group_id": "tenant-2:staging:postgres:connection-pool-exhausted:batch-4",
-      "expected_group_key": "tenant-2:staging:postgres:connection-pool-exhausted",
+      "expected_group_id": "tenant-2:staging:payment:dependency-timeout:batch-4",
+      "expected_group_key": "tenant-2:staging:payment:dependency-timeout",
+      "expected_incident_id": "tenant-2:staging:postgres:connection-pool-exhausted:batch-4",
+      "expected_incident_key": "tenant-2:staging:postgres:connection-pool-exhausted",
       "expected_relation": "symptom",
       "scenario": "dependency_cascade"
     },
     {
       "delivery_index": 100,
       "event_id": "2b686115-8111-54f7-a9aa-509e53048bed",
-      "expected_group_id": "tenant-2:staging:postgres:connection-pool-exhausted:batch-4",
-      "expected_group_key": "tenant-2:staging:postgres:connection-pool-exhausted",
+      "expected_group_id": "tenant-2:staging:order:dependency-timeout:batch-4",
+      "expected_group_key": "tenant-2:staging:order:dependency-timeout",
+      "expected_incident_id": "tenant-2:staging:postgres:connection-pool-exhausted:batch-4",
+      "expected_incident_key": "tenant-2:staging:postgres:connection-pool-exhausted",
       "expected_relation": "symptom",
       "scenario": "dependency_cascade"
     },
     {
       "delivery_index": 101,
       "event_id": "a1ee95b9-b54e-5f28-ad4e-02ab2441e345",
-      "expected_group_id": "tenant-2:staging:postgres:connection-pool-exhausted:batch-4",
-      "expected_group_key": "tenant-2:staging:postgres:connection-pool-exhausted",
+      "expected_group_id": "tenant-2:staging:gateway:high-5xx:batch-4",
+      "expected_group_key": "tenant-2:staging:gateway:high-5xx",
+      "expected_incident_id": "tenant-2:staging:postgres:connection-pool-exhausted:batch-4",
+      "expected_incident_key": "tenant-2:staging:postgres:connection-pool-exhausted",
       "expected_relation": "symptom",
       "scenario": "dependency_cascade"
     },
@@ -823,6 +1027,8 @@
       "event_id": "675ec52f-ff9a-5fad-86e4-99589d39b34f",
       "expected_group_id": "tenant-2:staging:inventory:queue-lag:batch-4",
       "expected_group_key": "tenant-2:staging:inventory:queue-lag",
+      "expected_incident_id": null,
+      "expected_incident_key": null,
       "expected_relation": "primary",
       "scenario": "out_of_order"
     },
@@ -831,6 +1037,8 @@
       "event_id": "eb9c7a4a-6ef3-58b5-aabc-5e786e302161",
       "expected_group_id": "tenant-2:staging:inventory:queue-lag:batch-4",
       "expected_group_key": "tenant-2:staging:inventory:queue-lag",
+      "expected_incident_id": null,
+      "expected_incident_key": null,
       "expected_relation": "primary",
       "scenario": "out_of_order"
     },
@@ -839,6 +1047,8 @@
       "event_id": "50837c09-c45d-5489-8b65-9756240977ba",
       "expected_group_id": "tenant-2:staging:catalog:cpu-high:batch-4",
       "expected_group_key": "tenant-2:staging:catalog:cpu-high",
+      "expected_incident_id": "tenant-2:staging:catalog:cpu-high:batch-4",
+      "expected_incident_key": "tenant-2:staging:catalog:cpu-high",
       "expected_relation": "primary",
       "scenario": "delayed"
     },
@@ -847,6 +1057,8 @@
       "event_id": "6f36ea0c-60f7-5d49-8abf-81b880b30515",
       "expected_group_id": "tenant-hot:staging:search:request-timeout:batch-4",
       "expected_group_key": "tenant-hot:staging:search:request-timeout",
+      "expected_incident_id": "tenant-hot:staging:search:request-timeout:batch-4",
+      "expected_incident_key": "tenant-hot:staging:search:request-timeout",
       "expected_relation": "primary",
       "scenario": "hot_tenant"
     },
@@ -855,6 +1067,8 @@
       "event_id": "3ceac125-b63f-52ab-b27e-2f098ea06827",
       "expected_group_id": "tenant-hot:staging:search:request-timeout:batch-4",
       "expected_group_key": "tenant-hot:staging:search:request-timeout",
+      "expected_incident_id": "tenant-hot:staging:search:request-timeout:batch-4",
+      "expected_incident_key": "tenant-hot:staging:search:request-timeout",
       "expected_relation": "primary",
       "scenario": "hot_tenant"
     },
@@ -863,6 +1077,8 @@
       "event_id": "1b4e3f51-3990-59f9-b390-f8c5b5543948",
       "expected_group_id": "tenant-hot:staging:search:request-timeout:batch-4",
       "expected_group_key": "tenant-hot:staging:search:request-timeout",
+      "expected_incident_id": "tenant-hot:staging:search:request-timeout:batch-4",
+      "expected_incident_key": "tenant-hot:staging:search:request-timeout",
       "expected_relation": "primary",
       "scenario": "hot_tenant"
     },
@@ -871,6 +1087,8 @@
       "event_id": "19065f80-b11f-5553-82fe-357ae0cad564",
       "expected_group_id": "tenant-hot:staging:search:request-timeout:batch-4",
       "expected_group_key": "tenant-hot:staging:search:request-timeout",
+      "expected_incident_id": "tenant-hot:staging:search:request-timeout:batch-4",
+      "expected_incident_key": "tenant-hot:staging:search:request-timeout",
       "expected_relation": "primary",
       "scenario": "hot_tenant"
     },
@@ -879,6 +1097,8 @@
       "event_id": "c56644e8-9f16-585c-84c3-bc3eecec0abc",
       "expected_group_id": "tenant-hot:staging:search:request-timeout:batch-4",
       "expected_group_key": "tenant-hot:staging:search:request-timeout",
+      "expected_incident_id": "tenant-hot:staging:search:request-timeout:batch-4",
+      "expected_incident_key": "tenant-hot:staging:search:request-timeout",
       "expected_relation": "primary",
       "scenario": "hot_tenant"
     },
@@ -887,6 +1107,8 @@
       "event_id": "7f6d2dc9-8dc4-5afd-b897-c437156b75d2",
       "expected_group_id": "tenant-hot:staging:search:request-timeout:batch-4",
       "expected_group_key": "tenant-hot:staging:search:request-timeout",
+      "expected_incident_id": "tenant-hot:staging:search:request-timeout:batch-4",
+      "expected_incident_key": "tenant-hot:staging:search:request-timeout",
       "expected_relation": "primary",
       "scenario": "hot_tenant"
     },
@@ -895,6 +1117,8 @@
       "event_id": "3be1c0c4-31fe-5fe4-851a-8c534e339516",
       "expected_group_id": "tenant-hot:staging:search:request-timeout:batch-4",
       "expected_group_key": "tenant-hot:staging:search:request-timeout",
+      "expected_incident_id": "tenant-hot:staging:search:request-timeout:batch-4",
+      "expected_incident_key": "tenant-hot:staging:search:request-timeout",
       "expected_relation": "primary",
       "scenario": "hot_tenant"
     },
@@ -903,6 +1127,8 @@
       "event_id": "50dcf546-c491-5655-a0bf-9829b6a5c108",
       "expected_group_id": "tenant-hot:staging:search:request-timeout:batch-4",
       "expected_group_key": "tenant-hot:staging:search:request-timeout",
+      "expected_incident_id": "tenant-hot:staging:search:request-timeout:batch-4",
+      "expected_incident_key": "tenant-hot:staging:search:request-timeout",
       "expected_relation": "primary",
       "scenario": "hot_tenant"
     },
@@ -911,6 +1137,8 @@
       "event_id": "7c3b6f8f-b120-5e38-ad01-b906076c1888",
       "expected_group_id": "tenant-cold-1:staging:search:request-timeout:batch-4",
       "expected_group_key": "tenant-cold-1:staging:search:request-timeout",
+      "expected_incident_id": "tenant-cold-1:staging:search:request-timeout:batch-4",
+      "expected_incident_key": "tenant-cold-1:staging:search:request-timeout",
       "expected_relation": "primary",
       "scenario": "hot_tenant"
     },
@@ -919,6 +1147,8 @@
       "event_id": "905289bd-5720-510f-a8ea-d99d1e760106",
       "expected_group_id": "tenant-cold-2:staging:search:request-timeout:batch-4",
       "expected_group_key": "tenant-cold-2:staging:search:request-timeout",
+      "expected_incident_id": "tenant-cold-2:staging:search:request-timeout:batch-4",
+      "expected_incident_key": "tenant-cold-2:staging:search:request-timeout",
       "expected_relation": "primary",
       "scenario": "hot_tenant"
     },
@@ -927,6 +1157,8 @@
       "event_id": "8dd3e1ce-8883-5f51-b5d4-25245659525c",
       "expected_group_id": "tenant-3:staging:order:high-error-rate:batch-5",
       "expected_group_key": "tenant-3:staging:order:high-error-rate",
+      "expected_incident_id": "tenant-3:staging:order:high-error-rate:batch-5",
+      "expected_incident_key": "tenant-3:staging:order:high-error-rate",
       "expected_relation": "primary",
       "scenario": "exact_duplicate"
     },
@@ -935,6 +1167,8 @@
       "event_id": "8dd3e1ce-8883-5f51-b5d4-25245659525c",
       "expected_group_id": "tenant-3:staging:order:high-error-rate:batch-5",
       "expected_group_key": "tenant-3:staging:order:high-error-rate",
+      "expected_incident_id": "tenant-3:staging:order:high-error-rate:batch-5",
+      "expected_incident_key": "tenant-3:staging:order:high-error-rate",
       "expected_relation": "primary",
       "scenario": "exact_duplicate"
     },
@@ -943,6 +1177,8 @@
       "event_id": "ede11f97-1e1f-5f8f-ba70-de6eb8c5d442",
       "expected_group_id": "tenant-3:staging:payment:latency-high:batch-5",
       "expected_group_key": "tenant-3:staging:payment:latency-high",
+      "expected_incident_id": "tenant-3:staging:payment:latency-high:batch-5",
+      "expected_incident_key": "tenant-3:staging:payment:latency-high",
       "expected_relation": "primary",
       "scenario": "multi_instance"
     },
@@ -951,6 +1187,8 @@
       "event_id": "de0e039d-79dc-520a-95a1-5ebc2585c034",
       "expected_group_id": "tenant-3:staging:payment:latency-high:batch-5",
       "expected_group_key": "tenant-3:staging:payment:latency-high",
+      "expected_incident_id": "tenant-3:staging:payment:latency-high:batch-5",
+      "expected_incident_key": "tenant-3:staging:payment:latency-high",
       "expected_relation": "primary",
       "scenario": "multi_instance"
     },
@@ -959,6 +1197,8 @@
       "event_id": "db1cfce6-c9fd-5551-af48-620fb20b38cc",
       "expected_group_id": "tenant-3:staging:payment:latency-high:batch-5",
       "expected_group_key": "tenant-3:staging:payment:latency-high",
+      "expected_incident_id": "tenant-3:staging:payment:latency-high:batch-5",
+      "expected_incident_key": "tenant-3:staging:payment:latency-high",
       "expected_relation": "primary",
       "scenario": "multi_instance"
     },
@@ -967,6 +1207,8 @@
       "event_id": "4631311c-e455-56e4-a3bf-d7d05fb6c940",
       "expected_group_id": "tenant-3:staging:payment:latency-high:batch-5",
       "expected_group_key": "tenant-3:staging:payment:latency-high",
+      "expected_incident_id": "tenant-3:staging:payment:latency-high:batch-5",
+      "expected_incident_key": "tenant-3:staging:payment:latency-high",
       "expected_relation": "primary",
       "scenario": "multi_instance"
     },
@@ -975,30 +1217,38 @@
       "event_id": "187cdeb9-f884-5133-ab04-864602b45b28",
       "expected_group_id": "tenant-3:staging:postgres:connection-pool-exhausted:batch-5",
       "expected_group_key": "tenant-3:staging:postgres:connection-pool-exhausted",
+      "expected_incident_id": "tenant-3:staging:postgres:connection-pool-exhausted:batch-5",
+      "expected_incident_key": "tenant-3:staging:postgres:connection-pool-exhausted",
       "expected_relation": "root",
       "scenario": "dependency_cascade"
     },
     {
       "delivery_index": 122,
       "event_id": "735c5357-aac9-5176-81f4-e6fb200ade2d",
-      "expected_group_id": "tenant-3:staging:postgres:connection-pool-exhausted:batch-5",
-      "expected_group_key": "tenant-3:staging:postgres:connection-pool-exhausted",
+      "expected_group_id": "tenant-3:staging:payment:dependency-timeout:batch-5",
+      "expected_group_key": "tenant-3:staging:payment:dependency-timeout",
+      "expected_incident_id": "tenant-3:staging:postgres:connection-pool-exhausted:batch-5",
+      "expected_incident_key": "tenant-3:staging:postgres:connection-pool-exhausted",
       "expected_relation": "symptom",
       "scenario": "dependency_cascade"
     },
     {
       "delivery_index": 123,
       "event_id": "bcc6a8fd-0bb0-5567-8763-73d166f8aa4e",
-      "expected_group_id": "tenant-3:staging:postgres:connection-pool-exhausted:batch-5",
-      "expected_group_key": "tenant-3:staging:postgres:connection-pool-exhausted",
+      "expected_group_id": "tenant-3:staging:order:dependency-timeout:batch-5",
+      "expected_group_key": "tenant-3:staging:order:dependency-timeout",
+      "expected_incident_id": "tenant-3:staging:postgres:connection-pool-exhausted:batch-5",
+      "expected_incident_key": "tenant-3:staging:postgres:connection-pool-exhausted",
       "expected_relation": "symptom",
       "scenario": "dependency_cascade"
     },
     {
       "delivery_index": 124,
       "event_id": "ecba0fb2-aef1-520a-872b-3bffce10c463",
-      "expected_group_id": "tenant-3:staging:postgres:connection-pool-exhausted:batch-5",
-      "expected_group_key": "tenant-3:staging:postgres:connection-pool-exhausted",
+      "expected_group_id": "tenant-3:staging:gateway:high-5xx:batch-5",
+      "expected_group_key": "tenant-3:staging:gateway:high-5xx",
+      "expected_incident_id": "tenant-3:staging:postgres:connection-pool-exhausted:batch-5",
+      "expected_incident_key": "tenant-3:staging:postgres:connection-pool-exhausted",
       "expected_relation": "symptom",
       "scenario": "dependency_cascade"
     },
@@ -1007,6 +1257,8 @@
       "event_id": "a85abea3-9213-546e-9e00-ab7b9be39b40",
       "expected_group_id": "tenant-3:staging:inventory:queue-lag:batch-5",
       "expected_group_key": "tenant-3:staging:inventory:queue-lag",
+      "expected_incident_id": null,
+      "expected_incident_key": null,
       "expected_relation": "primary",
       "scenario": "out_of_order"
     },
@@ -1015,6 +1267,8 @@
       "event_id": "e1adf0a9-48e1-5ec1-9b5a-a71f6c5f3024",
       "expected_group_id": "tenant-3:staging:inventory:queue-lag:batch-5",
       "expected_group_key": "tenant-3:staging:inventory:queue-lag",
+      "expected_incident_id": null,
+      "expected_incident_key": null,
       "expected_relation": "primary",
       "scenario": "out_of_order"
     },
@@ -1023,6 +1277,8 @@
       "event_id": "80e0393b-9355-50da-a4aa-cd22b2d22d85",
       "expected_group_id": "tenant-3:staging:catalog:cpu-high:batch-5",
       "expected_group_key": "tenant-3:staging:catalog:cpu-high",
+      "expected_incident_id": "tenant-3:staging:catalog:cpu-high:batch-5",
+      "expected_incident_key": "tenant-3:staging:catalog:cpu-high",
       "expected_relation": "primary",
       "scenario": "delayed"
     },
@@ -1031,6 +1287,8 @@
       "event_id": "27a4f94d-d758-5767-9f9a-67b6b357941f",
       "expected_group_id": "tenant-hot:staging:search:request-timeout:batch-5",
       "expected_group_key": "tenant-hot:staging:search:request-timeout",
+      "expected_incident_id": "tenant-hot:staging:search:request-timeout:batch-5",
+      "expected_incident_key": "tenant-hot:staging:search:request-timeout",
       "expected_relation": "primary",
       "scenario": "hot_tenant"
     },
@@ -1039,6 +1297,8 @@
       "event_id": "354c9979-fed5-5cbb-9f83-803111758eab",
       "expected_group_id": "tenant-hot:staging:search:request-timeout:batch-5",
       "expected_group_key": "tenant-hot:staging:search:request-timeout",
+      "expected_incident_id": "tenant-hot:staging:search:request-timeout:batch-5",
+      "expected_incident_key": "tenant-hot:staging:search:request-timeout",
       "expected_relation": "primary",
       "scenario": "hot_tenant"
     },
@@ -1047,6 +1307,8 @@
       "event_id": "b9997500-bbe8-53cf-952d-f1153c9690a8",
       "expected_group_id": "tenant-hot:staging:search:request-timeout:batch-5",
       "expected_group_key": "tenant-hot:staging:search:request-timeout",
+      "expected_incident_id": "tenant-hot:staging:search:request-timeout:batch-5",
+      "expected_incident_key": "tenant-hot:staging:search:request-timeout",
       "expected_relation": "primary",
       "scenario": "hot_tenant"
     },
@@ -1055,6 +1317,8 @@
       "event_id": "470adbd3-b2b9-5909-97e9-59f9a8643ed3",
       "expected_group_id": "tenant-hot:staging:search:request-timeout:batch-5",
       "expected_group_key": "tenant-hot:staging:search:request-timeout",
+      "expected_incident_id": "tenant-hot:staging:search:request-timeout:batch-5",
+      "expected_incident_key": "tenant-hot:staging:search:request-timeout",
       "expected_relation": "primary",
       "scenario": "hot_tenant"
     },
@@ -1063,6 +1327,8 @@
       "event_id": "943fbe1f-1f5c-5146-bd02-c284a4fea9c1",
       "expected_group_id": "tenant-hot:staging:search:request-timeout:batch-5",
       "expected_group_key": "tenant-hot:staging:search:request-timeout",
+      "expected_incident_id": "tenant-hot:staging:search:request-timeout:batch-5",
+      "expected_incident_key": "tenant-hot:staging:search:request-timeout",
       "expected_relation": "primary",
       "scenario": "hot_tenant"
     },
@@ -1071,6 +1337,8 @@
       "event_id": "2a28aeb5-c97b-5714-898c-4af26ab06634",
       "expected_group_id": "tenant-hot:staging:search:request-timeout:batch-5",
       "expected_group_key": "tenant-hot:staging:search:request-timeout",
+      "expected_incident_id": "tenant-hot:staging:search:request-timeout:batch-5",
+      "expected_incident_key": "tenant-hot:staging:search:request-timeout",
       "expected_relation": "primary",
       "scenario": "hot_tenant"
     },
@@ -1079,6 +1347,8 @@
       "event_id": "a66e220c-f1df-5f3b-a9a0-4591824f4db4",
       "expected_group_id": "tenant-hot:staging:search:request-timeout:batch-5",
       "expected_group_key": "tenant-hot:staging:search:request-timeout",
+      "expected_incident_id": "tenant-hot:staging:search:request-timeout:batch-5",
+      "expected_incident_key": "tenant-hot:staging:search:request-timeout",
       "expected_relation": "primary",
       "scenario": "hot_tenant"
     },
@@ -1087,6 +1357,8 @@
       "event_id": "d460aeb2-bba6-5842-9645-6515451e0cf0",
       "expected_group_id": "tenant-hot:staging:search:request-timeout:batch-5",
       "expected_group_key": "tenant-hot:staging:search:request-timeout",
+      "expected_incident_id": "tenant-hot:staging:search:request-timeout:batch-5",
+      "expected_incident_key": "tenant-hot:staging:search:request-timeout",
       "expected_relation": "primary",
       "scenario": "hot_tenant"
     },
@@ -1095,6 +1367,8 @@
       "event_id": "7f802889-f974-5867-a2c7-e37a3fe2b9dd",
       "expected_group_id": "tenant-cold-1:staging:search:request-timeout:batch-5",
       "expected_group_key": "tenant-cold-1:staging:search:request-timeout",
+      "expected_incident_id": "tenant-cold-1:staging:search:request-timeout:batch-5",
+      "expected_incident_key": "tenant-cold-1:staging:search:request-timeout",
       "expected_relation": "primary",
       "scenario": "hot_tenant"
     },
@@ -1103,6 +1377,8 @@
       "event_id": "8ac9feef-7fc4-5540-b1e0-9ae09d14abdb",
       "expected_group_id": "tenant-cold-2:staging:search:request-timeout:batch-5",
       "expected_group_key": "tenant-cold-2:staging:search:request-timeout",
+      "expected_incident_id": "tenant-cold-2:staging:search:request-timeout:batch-5",
+      "expected_incident_key": "tenant-cold-2:staging:search:request-timeout",
       "expected_relation": "primary",
       "scenario": "hot_tenant"
     },
@@ -1111,6 +1387,8 @@
       "event_id": "334ae3a5-05d3-5158-b8ac-287d7d462ec2",
       "expected_group_id": "tenant-1:staging:order:high-error-rate:batch-6",
       "expected_group_key": "tenant-1:staging:order:high-error-rate",
+      "expected_incident_id": "tenant-1:staging:order:high-error-rate:batch-6",
+      "expected_incident_key": "tenant-1:staging:order:high-error-rate",
       "expected_relation": "primary",
       "scenario": "exact_duplicate"
     },
@@ -1119,6 +1397,8 @@
       "event_id": "334ae3a5-05d3-5158-b8ac-287d7d462ec2",
       "expected_group_id": "tenant-1:staging:order:high-error-rate:batch-6",
       "expected_group_key": "tenant-1:staging:order:high-error-rate",
+      "expected_incident_id": "tenant-1:staging:order:high-error-rate:batch-6",
+      "expected_incident_key": "tenant-1:staging:order:high-error-rate",
       "expected_relation": "primary",
       "scenario": "exact_duplicate"
     },
@@ -1127,6 +1407,8 @@
       "event_id": "912f2bf1-bae6-5efe-b86b-ddd825b602eb",
       "expected_group_id": "tenant-1:staging:payment:latency-high:batch-6",
       "expected_group_key": "tenant-1:staging:payment:latency-high",
+      "expected_incident_id": "tenant-1:staging:payment:latency-high:batch-6",
+      "expected_incident_key": "tenant-1:staging:payment:latency-high",
       "expected_relation": "primary",
       "scenario": "multi_instance"
     },
@@ -1135,6 +1417,8 @@
       "event_id": "32fc915c-140b-5193-b38e-29de22205b90",
       "expected_group_id": "tenant-1:staging:payment:latency-high:batch-6",
       "expected_group_key": "tenant-1:staging:payment:latency-high",
+      "expected_incident_id": "tenant-1:staging:payment:latency-high:batch-6",
+      "expected_incident_key": "tenant-1:staging:payment:latency-high",
       "expected_relation": "primary",
       "scenario": "multi_instance"
     },
@@ -1143,6 +1427,8 @@
       "event_id": "72ee547e-269c-5c12-b537-03fbb9133dbc",
       "expected_group_id": "tenant-1:staging:payment:latency-high:batch-6",
       "expected_group_key": "tenant-1:staging:payment:latency-high",
+      "expected_incident_id": "tenant-1:staging:payment:latency-high:batch-6",
+      "expected_incident_key": "tenant-1:staging:payment:latency-high",
       "expected_relation": "primary",
       "scenario": "multi_instance"
     },
@@ -1151,6 +1437,8 @@
       "event_id": "538a5b27-0333-554b-b05b-8f5f474f50ff",
       "expected_group_id": "tenant-1:staging:payment:latency-high:batch-6",
       "expected_group_key": "tenant-1:staging:payment:latency-high",
+      "expected_incident_id": "tenant-1:staging:payment:latency-high:batch-6",
+      "expected_incident_key": "tenant-1:staging:payment:latency-high",
       "expected_relation": "primary",
       "scenario": "multi_instance"
     },
@@ -1159,30 +1447,38 @@
       "event_id": "e3eb9a2d-72e0-5b30-b9a5-ba38890d8680",
       "expected_group_id": "tenant-1:staging:postgres:connection-pool-exhausted:batch-6",
       "expected_group_key": "tenant-1:staging:postgres:connection-pool-exhausted",
+      "expected_incident_id": "tenant-1:staging:postgres:connection-pool-exhausted:batch-6",
+      "expected_incident_key": "tenant-1:staging:postgres:connection-pool-exhausted",
       "expected_relation": "root",
       "scenario": "dependency_cascade"
     },
     {
       "delivery_index": 145,
       "event_id": "186ed089-f4fe-509c-b2ff-2ce2df8a2335",
-      "expected_group_id": "tenant-1:staging:postgres:connection-pool-exhausted:batch-6",
-      "expected_group_key": "tenant-1:staging:postgres:connection-pool-exhausted",
+      "expected_group_id": "tenant-1:staging:payment:dependency-timeout:batch-6",
+      "expected_group_key": "tenant-1:staging:payment:dependency-timeout",
+      "expected_incident_id": "tenant-1:staging:postgres:connection-pool-exhausted:batch-6",
+      "expected_incident_key": "tenant-1:staging:postgres:connection-pool-exhausted",
       "expected_relation": "symptom",
       "scenario": "dependency_cascade"
     },
     {
       "delivery_index": 146,
       "event_id": "8537f974-d022-51b5-af65-4a91f798e76c",
-      "expected_group_id": "tenant-1:staging:postgres:connection-pool-exhausted:batch-6",
-      "expected_group_key": "tenant-1:staging:postgres:connection-pool-exhausted",
+      "expected_group_id": "tenant-1:staging:order:dependency-timeout:batch-6",
+      "expected_group_key": "tenant-1:staging:order:dependency-timeout",
+      "expected_incident_id": "tenant-1:staging:postgres:connection-pool-exhausted:batch-6",
+      "expected_incident_key": "tenant-1:staging:postgres:connection-pool-exhausted",
       "expected_relation": "symptom",
       "scenario": "dependency_cascade"
     },
     {
       "delivery_index": 147,
       "event_id": "c3b9c403-3400-533e-90a0-d0ca0d283a48",
-      "expected_group_id": "tenant-1:staging:postgres:connection-pool-exhausted:batch-6",
-      "expected_group_key": "tenant-1:staging:postgres:connection-pool-exhausted",
+      "expected_group_id": "tenant-1:staging:gateway:high-5xx:batch-6",
+      "expected_group_key": "tenant-1:staging:gateway:high-5xx",
+      "expected_incident_id": "tenant-1:staging:postgres:connection-pool-exhausted:batch-6",
+      "expected_incident_key": "tenant-1:staging:postgres:connection-pool-exhausted",
       "expected_relation": "symptom",
       "scenario": "dependency_cascade"
     },
@@ -1191,6 +1487,8 @@
       "event_id": "a5832174-5a75-58ba-89f2-8b33456c7246",
       "expected_group_id": "tenant-1:staging:inventory:queue-lag:batch-6",
       "expected_group_key": "tenant-1:staging:inventory:queue-lag",
+      "expected_incident_id": null,
+      "expected_incident_key": null,
       "expected_relation": "primary",
       "scenario": "out_of_order"
     },
@@ -1199,6 +1497,8 @@
       "event_id": "5fbf78ec-f58c-596f-babf-84c72994a7bf",
       "expected_group_id": "tenant-1:staging:inventory:queue-lag:batch-6",
       "expected_group_key": "tenant-1:staging:inventory:queue-lag",
+      "expected_incident_id": null,
+      "expected_incident_key": null,
       "expected_relation": "primary",
       "scenario": "out_of_order"
     },
@@ -1207,6 +1507,8 @@
       "event_id": "b5f43250-3cfa-57a0-93b5-e605fec239bd",
       "expected_group_id": "tenant-1:staging:catalog:cpu-high:batch-6",
       "expected_group_key": "tenant-1:staging:catalog:cpu-high",
+      "expected_incident_id": "tenant-1:staging:catalog:cpu-high:batch-6",
+      "expected_incident_key": "tenant-1:staging:catalog:cpu-high",
       "expected_relation": "primary",
       "scenario": "delayed"
     },
@@ -1215,6 +1517,8 @@
       "event_id": "045ad185-438b-51b7-8cfe-1c88cceefb5a",
       "expected_group_id": "tenant-hot:staging:search:request-timeout:batch-6",
       "expected_group_key": "tenant-hot:staging:search:request-timeout",
+      "expected_incident_id": "tenant-hot:staging:search:request-timeout:batch-6",
+      "expected_incident_key": "tenant-hot:staging:search:request-timeout",
       "expected_relation": "primary",
       "scenario": "hot_tenant"
     },
@@ -1223,6 +1527,8 @@
       "event_id": "607c48c8-b21a-5869-bc3b-baf0ce17fe38",
       "expected_group_id": "tenant-hot:staging:search:request-timeout:batch-6",
       "expected_group_key": "tenant-hot:staging:search:request-timeout",
+      "expected_incident_id": "tenant-hot:staging:search:request-timeout:batch-6",
+      "expected_incident_key": "tenant-hot:staging:search:request-timeout",
       "expected_relation": "primary",
       "scenario": "hot_tenant"
     },
@@ -1231,6 +1537,8 @@
       "event_id": "09befb57-2576-5a89-8e2a-06bd0c072d91",
       "expected_group_id": "tenant-hot:staging:search:request-timeout:batch-6",
       "expected_group_key": "tenant-hot:staging:search:request-timeout",
+      "expected_incident_id": "tenant-hot:staging:search:request-timeout:batch-6",
+      "expected_incident_key": "tenant-hot:staging:search:request-timeout",
       "expected_relation": "primary",
       "scenario": "hot_tenant"
     },
@@ -1239,6 +1547,8 @@
       "event_id": "ecc3c16d-261d-55df-af3b-7707bd94b8c9",
       "expected_group_id": "tenant-hot:staging:search:request-timeout:batch-6",
       "expected_group_key": "tenant-hot:staging:search:request-timeout",
+      "expected_incident_id": "tenant-hot:staging:search:request-timeout:batch-6",
+      "expected_incident_key": "tenant-hot:staging:search:request-timeout",
       "expected_relation": "primary",
       "scenario": "hot_tenant"
     },
@@ -1247,6 +1557,8 @@
       "event_id": "7aadf636-81c8-534b-a9d8-3922e12c5122",
       "expected_group_id": "tenant-hot:staging:search:request-timeout:batch-6",
       "expected_group_key": "tenant-hot:staging:search:request-timeout",
+      "expected_incident_id": "tenant-hot:staging:search:request-timeout:batch-6",
+      "expected_incident_key": "tenant-hot:staging:search:request-timeout",
       "expected_relation": "primary",
       "scenario": "hot_tenant"
     },
@@ -1255,6 +1567,8 @@
       "event_id": "410d5bf9-d47f-5f8c-868e-0ac6c6dff516",
       "expected_group_id": "tenant-hot:staging:search:request-timeout:batch-6",
       "expected_group_key": "tenant-hot:staging:search:request-timeout",
+      "expected_incident_id": "tenant-hot:staging:search:request-timeout:batch-6",
+      "expected_incident_key": "tenant-hot:staging:search:request-timeout",
       "expected_relation": "primary",
       "scenario": "hot_tenant"
     },
@@ -1263,6 +1577,8 @@
       "event_id": "da674559-33a3-5e29-99c5-ff7da2ddbc7d",
       "expected_group_id": "tenant-hot:staging:search:request-timeout:batch-6",
       "expected_group_key": "tenant-hot:staging:search:request-timeout",
+      "expected_incident_id": "tenant-hot:staging:search:request-timeout:batch-6",
+      "expected_incident_key": "tenant-hot:staging:search:request-timeout",
       "expected_relation": "primary",
       "scenario": "hot_tenant"
     },
@@ -1271,6 +1587,8 @@
       "event_id": "a0f84451-fc21-5559-88e7-4e00e355ccd7",
       "expected_group_id": "tenant-hot:staging:search:request-timeout:batch-6",
       "expected_group_key": "tenant-hot:staging:search:request-timeout",
+      "expected_incident_id": "tenant-hot:staging:search:request-timeout:batch-6",
+      "expected_incident_key": "tenant-hot:staging:search:request-timeout",
       "expected_relation": "primary",
       "scenario": "hot_tenant"
     },
@@ -1279,6 +1597,8 @@
       "event_id": "67b446a2-7b79-5d55-be88-6a75bb648e1d",
       "expected_group_id": "tenant-cold-1:staging:search:request-timeout:batch-6",
       "expected_group_key": "tenant-cold-1:staging:search:request-timeout",
+      "expected_incident_id": "tenant-cold-1:staging:search:request-timeout:batch-6",
+      "expected_incident_key": "tenant-cold-1:staging:search:request-timeout",
       "expected_relation": "primary",
       "scenario": "hot_tenant"
     },
@@ -1287,6 +1607,8 @@
       "event_id": "a2d04432-7f11-531d-abc5-3cf56563b290",
       "expected_group_id": "tenant-cold-2:staging:search:request-timeout:batch-6",
       "expected_group_key": "tenant-cold-2:staging:search:request-timeout",
+      "expected_incident_id": "tenant-cold-2:staging:search:request-timeout:batch-6",
+      "expected_incident_key": "tenant-cold-2:staging:search:request-timeout",
       "expected_relation": "primary",
       "scenario": "hot_tenant"
     },
@@ -1295,6 +1617,8 @@
       "event_id": "956ae111-6eaa-5709-a116-5a41e434e134",
       "expected_group_id": "tenant-2:staging:order:high-error-rate:batch-7",
       "expected_group_key": "tenant-2:staging:order:high-error-rate",
+      "expected_incident_id": "tenant-2:staging:order:high-error-rate:batch-7",
+      "expected_incident_key": "tenant-2:staging:order:high-error-rate",
       "expected_relation": "primary",
       "scenario": "exact_duplicate"
     },
@@ -1303,6 +1627,8 @@
       "event_id": "956ae111-6eaa-5709-a116-5a41e434e134",
       "expected_group_id": "tenant-2:staging:order:high-error-rate:batch-7",
       "expected_group_key": "tenant-2:staging:order:high-error-rate",
+      "expected_incident_id": "tenant-2:staging:order:high-error-rate:batch-7",
+      "expected_incident_key": "tenant-2:staging:order:high-error-rate",
       "expected_relation": "primary",
       "scenario": "exact_duplicate"
     },
@@ -1311,6 +1637,8 @@
       "event_id": "50e88fd6-94d5-59da-b690-092328a01b06",
       "expected_group_id": "tenant-2:staging:payment:latency-high:batch-7",
       "expected_group_key": "tenant-2:staging:payment:latency-high",
+      "expected_incident_id": "tenant-2:staging:payment:latency-high:batch-7",
+      "expected_incident_key": "tenant-2:staging:payment:latency-high",
       "expected_relation": "primary",
       "scenario": "multi_instance"
     },
@@ -1319,6 +1647,8 @@
       "event_id": "fff1e81f-489b-584d-b34a-e17fafa7533c",
       "expected_group_id": "tenant-2:staging:payment:latency-high:batch-7",
       "expected_group_key": "tenant-2:staging:payment:latency-high",
+      "expected_incident_id": "tenant-2:staging:payment:latency-high:batch-7",
+      "expected_incident_key": "tenant-2:staging:payment:latency-high",
       "expected_relation": "primary",
       "scenario": "multi_instance"
     },
@@ -1327,6 +1657,8 @@
       "event_id": "554c5c98-e653-500d-b3ff-afa5f649c325",
       "expected_group_id": "tenant-2:staging:payment:latency-high:batch-7",
       "expected_group_key": "tenant-2:staging:payment:latency-high",
+      "expected_incident_id": "tenant-2:staging:payment:latency-high:batch-7",
+      "expected_incident_key": "tenant-2:staging:payment:latency-high",
       "expected_relation": "primary",
       "scenario": "multi_instance"
     },
@@ -1335,6 +1667,8 @@
       "event_id": "958a54b5-aef5-59e5-bd63-95ba931aba45",
       "expected_group_id": "tenant-2:staging:payment:latency-high:batch-7",
       "expected_group_key": "tenant-2:staging:payment:latency-high",
+      "expected_incident_id": "tenant-2:staging:payment:latency-high:batch-7",
+      "expected_incident_key": "tenant-2:staging:payment:latency-high",
       "expected_relation": "primary",
       "scenario": "multi_instance"
     },
@@ -1343,30 +1677,38 @@
       "event_id": "7ebeed31-e64f-504c-a02f-28d42ead341e",
       "expected_group_id": "tenant-2:staging:postgres:connection-pool-exhausted:batch-7",
       "expected_group_key": "tenant-2:staging:postgres:connection-pool-exhausted",
+      "expected_incident_id": "tenant-2:staging:postgres:connection-pool-exhausted:batch-7",
+      "expected_incident_key": "tenant-2:staging:postgres:connection-pool-exhausted",
       "expected_relation": "root",
       "scenario": "dependency_cascade"
     },
     {
       "delivery_index": 168,
       "event_id": "ce75c72b-09de-5143-b55d-b85c936563b6",
-      "expected_group_id": "tenant-2:staging:postgres:connection-pool-exhausted:batch-7",
-      "expected_group_key": "tenant-2:staging:postgres:connection-pool-exhausted",
+      "expected_group_id": "tenant-2:staging:payment:dependency-timeout:batch-7",
+      "expected_group_key": "tenant-2:staging:payment:dependency-timeout",
+      "expected_incident_id": "tenant-2:staging:postgres:connection-pool-exhausted:batch-7",
+      "expected_incident_key": "tenant-2:staging:postgres:connection-pool-exhausted",
       "expected_relation": "symptom",
       "scenario": "dependency_cascade"
     },
     {
       "delivery_index": 169,
       "event_id": "1540701d-3ca5-5aa7-8e47-f7c3598d982d",
-      "expected_group_id": "tenant-2:staging:postgres:connection-pool-exhausted:batch-7",
-      "expected_group_key": "tenant-2:staging:postgres:connection-pool-exhausted",
+      "expected_group_id": "tenant-2:staging:order:dependency-timeout:batch-7",
+      "expected_group_key": "tenant-2:staging:order:dependency-timeout",
+      "expected_incident_id": "tenant-2:staging:postgres:connection-pool-exhausted:batch-7",
+      "expected_incident_key": "tenant-2:staging:postgres:connection-pool-exhausted",
       "expected_relation": "symptom",
       "scenario": "dependency_cascade"
     },
     {
       "delivery_index": 170,
       "event_id": "669d2a38-a184-54c3-8960-61f8076a5dab",
-      "expected_group_id": "tenant-2:staging:postgres:connection-pool-exhausted:batch-7",
-      "expected_group_key": "tenant-2:staging:postgres:connection-pool-exhausted",
+      "expected_group_id": "tenant-2:staging:gateway:high-5xx:batch-7",
+      "expected_group_key": "tenant-2:staging:gateway:high-5xx",
+      "expected_incident_id": "tenant-2:staging:postgres:connection-pool-exhausted:batch-7",
+      "expected_incident_key": "tenant-2:staging:postgres:connection-pool-exhausted",
       "expected_relation": "symptom",
       "scenario": "dependency_cascade"
     },
@@ -1375,6 +1717,8 @@
       "event_id": "cb7302ff-a574-55da-8af5-c5eebb902ed2",
       "expected_group_id": "tenant-2:staging:inventory:queue-lag:batch-7",
       "expected_group_key": "tenant-2:staging:inventory:queue-lag",
+      "expected_incident_id": null,
+      "expected_incident_key": null,
       "expected_relation": "primary",
       "scenario": "out_of_order"
     },
@@ -1383,6 +1727,8 @@
       "event_id": "5a2afb55-dafa-51d3-b0eb-ec3cacef4671",
       "expected_group_id": "tenant-2:staging:inventory:queue-lag:batch-7",
       "expected_group_key": "tenant-2:staging:inventory:queue-lag",
+      "expected_incident_id": null,
+      "expected_incident_key": null,
       "expected_relation": "primary",
       "scenario": "out_of_order"
     },
@@ -1391,6 +1737,8 @@
       "event_id": "93466eb2-25f0-58e8-aa59-92ab277d2845",
       "expected_group_id": "tenant-2:staging:catalog:cpu-high:batch-7",
       "expected_group_key": "tenant-2:staging:catalog:cpu-high",
+      "expected_incident_id": "tenant-2:staging:catalog:cpu-high:batch-7",
+      "expected_incident_key": "tenant-2:staging:catalog:cpu-high",
       "expected_relation": "primary",
       "scenario": "delayed"
     },
@@ -1399,6 +1747,8 @@
       "event_id": "135c3fcf-e98c-5096-9d4b-e12f26719999",
       "expected_group_id": "tenant-hot:staging:search:request-timeout:batch-7",
       "expected_group_key": "tenant-hot:staging:search:request-timeout",
+      "expected_incident_id": "tenant-hot:staging:search:request-timeout:batch-7",
+      "expected_incident_key": "tenant-hot:staging:search:request-timeout",
       "expected_relation": "primary",
       "scenario": "hot_tenant"
     },
@@ -1407,6 +1757,8 @@
       "event_id": "c92bdcea-d345-5396-b0ae-2baa9172cd5a",
       "expected_group_id": "tenant-hot:staging:search:request-timeout:batch-7",
       "expected_group_key": "tenant-hot:staging:search:request-timeout",
+      "expected_incident_id": "tenant-hot:staging:search:request-timeout:batch-7",
+      "expected_incident_key": "tenant-hot:staging:search:request-timeout",
       "expected_relation": "primary",
       "scenario": "hot_tenant"
     },
@@ -1415,6 +1767,8 @@
       "event_id": "1be4f2d9-5a50-5011-92da-4ae87fb66752",
       "expected_group_id": "tenant-hot:staging:search:request-timeout:batch-7",
       "expected_group_key": "tenant-hot:staging:search:request-timeout",
+      "expected_incident_id": "tenant-hot:staging:search:request-timeout:batch-7",
+      "expected_incident_key": "tenant-hot:staging:search:request-timeout",
       "expected_relation": "primary",
       "scenario": "hot_tenant"
     },
@@ -1423,6 +1777,8 @@
       "event_id": "ed0b55c6-3157-5f10-adfb-536f36cad49a",
       "expected_group_id": "tenant-hot:staging:search:request-timeout:batch-7",
       "expected_group_key": "tenant-hot:staging:search:request-timeout",
+      "expected_incident_id": "tenant-hot:staging:search:request-timeout:batch-7",
+      "expected_incident_key": "tenant-hot:staging:search:request-timeout",
       "expected_relation": "primary",
       "scenario": "hot_tenant"
     },
@@ -1431,6 +1787,8 @@
       "event_id": "8f8813df-bcf3-50aa-a64b-7f21234c4648",
       "expected_group_id": "tenant-hot:staging:search:request-timeout:batch-7",
       "expected_group_key": "tenant-hot:staging:search:request-timeout",
+      "expected_incident_id": "tenant-hot:staging:search:request-timeout:batch-7",
+      "expected_incident_key": "tenant-hot:staging:search:request-timeout",
       "expected_relation": "primary",
       "scenario": "hot_tenant"
     },
@@ -1439,6 +1797,8 @@
       "event_id": "a77943e4-42c1-5b92-830f-311b24c5fd0c",
       "expected_group_id": "tenant-hot:staging:search:request-timeout:batch-7",
       "expected_group_key": "tenant-hot:staging:search:request-timeout",
+      "expected_incident_id": "tenant-hot:staging:search:request-timeout:batch-7",
+      "expected_incident_key": "tenant-hot:staging:search:request-timeout",
       "expected_relation": "primary",
       "scenario": "hot_tenant"
     },
@@ -1447,6 +1807,8 @@
       "event_id": "e636a39f-4587-55ad-b3dd-00f15438b4df",
       "expected_group_id": "tenant-hot:staging:search:request-timeout:batch-7",
       "expected_group_key": "tenant-hot:staging:search:request-timeout",
+      "expected_incident_id": "tenant-hot:staging:search:request-timeout:batch-7",
+      "expected_incident_key": "tenant-hot:staging:search:request-timeout",
       "expected_relation": "primary",
       "scenario": "hot_tenant"
     },
@@ -1455,6 +1817,8 @@
       "event_id": "43ca1a5f-b04f-5879-bb43-a9e9db65dff6",
       "expected_group_id": "tenant-hot:staging:search:request-timeout:batch-7",
       "expected_group_key": "tenant-hot:staging:search:request-timeout",
+      "expected_incident_id": "tenant-hot:staging:search:request-timeout:batch-7",
+      "expected_incident_key": "tenant-hot:staging:search:request-timeout",
       "expected_relation": "primary",
       "scenario": "hot_tenant"
     },
@@ -1463,6 +1827,8 @@
       "event_id": "f0af7add-d686-5922-9126-50b2d9c2dcf3",
       "expected_group_id": "tenant-cold-1:staging:search:request-timeout:batch-7",
       "expected_group_key": "tenant-cold-1:staging:search:request-timeout",
+      "expected_incident_id": "tenant-cold-1:staging:search:request-timeout:batch-7",
+      "expected_incident_key": "tenant-cold-1:staging:search:request-timeout",
       "expected_relation": "primary",
       "scenario": "hot_tenant"
     },
@@ -1471,6 +1837,8 @@
       "event_id": "e42f6a3f-58d8-5a00-94d2-1f5ceddc3db3",
       "expected_group_id": "tenant-cold-2:staging:search:request-timeout:batch-7",
       "expected_group_key": "tenant-cold-2:staging:search:request-timeout",
+      "expected_incident_id": "tenant-cold-2:staging:search:request-timeout:batch-7",
+      "expected_incident_key": "tenant-cold-2:staging:search:request-timeout",
       "expected_relation": "primary",
       "scenario": "hot_tenant"
     },
@@ -1479,6 +1847,8 @@
       "event_id": "a0dd6f06-0e33-5e34-99f4-9a1e5fe1fdb5",
       "expected_group_id": "tenant-3:staging:order:high-error-rate:batch-8",
       "expected_group_key": "tenant-3:staging:order:high-error-rate",
+      "expected_incident_id": "tenant-3:staging:order:high-error-rate:batch-8",
+      "expected_incident_key": "tenant-3:staging:order:high-error-rate",
       "expected_relation": "primary",
       "scenario": "exact_duplicate"
     },
@@ -1487,6 +1857,8 @@
       "event_id": "a0dd6f06-0e33-5e34-99f4-9a1e5fe1fdb5",
       "expected_group_id": "tenant-3:staging:order:high-error-rate:batch-8",
       "expected_group_key": "tenant-3:staging:order:high-error-rate",
+      "expected_incident_id": "tenant-3:staging:order:high-error-rate:batch-8",
+      "expected_incident_key": "tenant-3:staging:order:high-error-rate",
       "expected_relation": "primary",
       "scenario": "exact_duplicate"
     },
@@ -1495,6 +1867,8 @@
       "event_id": "a5e0ddf7-0bc2-55b1-aed3-79eecb1f3d18",
       "expected_group_id": "tenant-3:staging:payment:latency-high:batch-8",
       "expected_group_key": "tenant-3:staging:payment:latency-high",
+      "expected_incident_id": "tenant-3:staging:payment:latency-high:batch-8",
+      "expected_incident_key": "tenant-3:staging:payment:latency-high",
       "expected_relation": "primary",
       "scenario": "multi_instance"
     },
@@ -1503,6 +1877,8 @@
       "event_id": "5036d8aa-8758-5ebd-b5b5-775e5c02d96a",
       "expected_group_id": "tenant-3:staging:payment:latency-high:batch-8",
       "expected_group_key": "tenant-3:staging:payment:latency-high",
+      "expected_incident_id": "tenant-3:staging:payment:latency-high:batch-8",
+      "expected_incident_key": "tenant-3:staging:payment:latency-high",
       "expected_relation": "primary",
       "scenario": "multi_instance"
     },
@@ -1511,6 +1887,8 @@
       "event_id": "650558db-ad32-5283-a6f6-9088f1b016eb",
       "expected_group_id": "tenant-3:staging:payment:latency-high:batch-8",
       "expected_group_key": "tenant-3:staging:payment:latency-high",
+      "expected_incident_id": "tenant-3:staging:payment:latency-high:batch-8",
+      "expected_incident_key": "tenant-3:staging:payment:latency-high",
       "expected_relation": "primary",
       "scenario": "multi_instance"
     },
@@ -1519,6 +1897,8 @@
       "event_id": "48a6c50e-7e5f-5e26-ab88-c5b9e492f86f",
       "expected_group_id": "tenant-3:staging:payment:latency-high:batch-8",
       "expected_group_key": "tenant-3:staging:payment:latency-high",
+      "expected_incident_id": "tenant-3:staging:payment:latency-high:batch-8",
+      "expected_incident_key": "tenant-3:staging:payment:latency-high",
       "expected_relation": "primary",
       "scenario": "multi_instance"
     },
@@ -1527,30 +1907,38 @@
       "event_id": "34ae2d9a-34d3-5e63-baaf-7edff76993e3",
       "expected_group_id": "tenant-3:staging:postgres:connection-pool-exhausted:batch-8",
       "expected_group_key": "tenant-3:staging:postgres:connection-pool-exhausted",
+      "expected_incident_id": "tenant-3:staging:postgres:connection-pool-exhausted:batch-8",
+      "expected_incident_key": "tenant-3:staging:postgres:connection-pool-exhausted",
       "expected_relation": "root",
       "scenario": "dependency_cascade"
     },
     {
       "delivery_index": 191,
       "event_id": "b1c18eaa-f07f-5e5e-b479-fa6c6f879d70",
-      "expected_group_id": "tenant-3:staging:postgres:connection-pool-exhausted:batch-8",
-      "expected_group_key": "tenant-3:staging:postgres:connection-pool-exhausted",
+      "expected_group_id": "tenant-3:staging:payment:dependency-timeout:batch-8",
+      "expected_group_key": "tenant-3:staging:payment:dependency-timeout",
+      "expected_incident_id": "tenant-3:staging:postgres:connection-pool-exhausted:batch-8",
+      "expected_incident_key": "tenant-3:staging:postgres:connection-pool-exhausted",
       "expected_relation": "symptom",
       "scenario": "dependency_cascade"
     },
     {
       "delivery_index": 192,
       "event_id": "44df4df6-a28d-5bbc-8cd1-33aa69a12046",
-      "expected_group_id": "tenant-3:staging:postgres:connection-pool-exhausted:batch-8",
-      "expected_group_key": "tenant-3:staging:postgres:connection-pool-exhausted",
+      "expected_group_id": "tenant-3:staging:order:dependency-timeout:batch-8",
+      "expected_group_key": "tenant-3:staging:order:dependency-timeout",
+      "expected_incident_id": "tenant-3:staging:postgres:connection-pool-exhausted:batch-8",
+      "expected_incident_key": "tenant-3:staging:postgres:connection-pool-exhausted",
       "expected_relation": "symptom",
       "scenario": "dependency_cascade"
     },
     {
       "delivery_index": 193,
       "event_id": "bf6c9731-2ebd-5048-93e2-d70c9c62195e",
-      "expected_group_id": "tenant-3:staging:postgres:connection-pool-exhausted:batch-8",
-      "expected_group_key": "tenant-3:staging:postgres:connection-pool-exhausted",
+      "expected_group_id": "tenant-3:staging:gateway:high-5xx:batch-8",
+      "expected_group_key": "tenant-3:staging:gateway:high-5xx",
+      "expected_incident_id": "tenant-3:staging:postgres:connection-pool-exhausted:batch-8",
+      "expected_incident_key": "tenant-3:staging:postgres:connection-pool-exhausted",
       "expected_relation": "symptom",
       "scenario": "dependency_cascade"
     },
@@ -1559,6 +1947,8 @@
       "event_id": "f7d05075-1559-5186-9125-a86de474b83e",
       "expected_group_id": "tenant-3:staging:inventory:queue-lag:batch-8",
       "expected_group_key": "tenant-3:staging:inventory:queue-lag",
+      "expected_incident_id": null,
+      "expected_incident_key": null,
       "expected_relation": "primary",
       "scenario": "out_of_order"
     },
@@ -1567,6 +1957,8 @@
       "event_id": "06775324-45c4-5750-9f21-27457d972be2",
       "expected_group_id": "tenant-3:staging:inventory:queue-lag:batch-8",
       "expected_group_key": "tenant-3:staging:inventory:queue-lag",
+      "expected_incident_id": null,
+      "expected_incident_key": null,
       "expected_relation": "primary",
       "scenario": "out_of_order"
     },
@@ -1575,6 +1967,8 @@
       "event_id": "f5c36952-7e35-5aea-84bd-85fcaf918034",
       "expected_group_id": "tenant-3:staging:catalog:cpu-high:batch-8",
       "expected_group_key": "tenant-3:staging:catalog:cpu-high",
+      "expected_incident_id": "tenant-3:staging:catalog:cpu-high:batch-8",
+      "expected_incident_key": "tenant-3:staging:catalog:cpu-high",
       "expected_relation": "primary",
       "scenario": "delayed"
     },
@@ -1583,6 +1977,8 @@
       "event_id": "6bac0283-9913-5e9c-ac28-f4b4f3aa44a4",
       "expected_group_id": "tenant-hot:staging:search:request-timeout:batch-8",
       "expected_group_key": "tenant-hot:staging:search:request-timeout",
+      "expected_incident_id": "tenant-hot:staging:search:request-timeout:batch-8",
+      "expected_incident_key": "tenant-hot:staging:search:request-timeout",
       "expected_relation": "primary",
       "scenario": "hot_tenant"
     },
@@ -1591,6 +1987,8 @@
       "event_id": "745deec7-6307-5a32-a755-81269c09a295",
       "expected_group_id": "tenant-hot:staging:search:request-timeout:batch-8",
       "expected_group_key": "tenant-hot:staging:search:request-timeout",
+      "expected_incident_id": "tenant-hot:staging:search:request-timeout:batch-8",
+      "expected_incident_key": "tenant-hot:staging:search:request-timeout",
       "expected_relation": "primary",
       "scenario": "hot_tenant"
     },
@@ -1599,6 +1997,8 @@
       "event_id": "4f2b1b2d-66ea-56c1-81c8-68fabf1e4eff",
       "expected_group_id": "tenant-hot:staging:search:request-timeout:batch-8",
       "expected_group_key": "tenant-hot:staging:search:request-timeout",
+      "expected_incident_id": "tenant-hot:staging:search:request-timeout:batch-8",
+      "expected_incident_key": "tenant-hot:staging:search:request-timeout",
       "expected_relation": "primary",
       "scenario": "hot_tenant"
     },
@@ -1607,6 +2007,8 @@
       "event_id": "78691d68-010a-53bc-b416-9ae9df80cff4",
       "expected_group_id": "tenant-hot:staging:search:request-timeout:batch-8",
       "expected_group_key": "tenant-hot:staging:search:request-timeout",
+      "expected_incident_id": "tenant-hot:staging:search:request-timeout:batch-8",
+      "expected_incident_key": "tenant-hot:staging:search:request-timeout",
       "expected_relation": "primary",
       "scenario": "hot_tenant"
     },
@@ -1615,6 +2017,8 @@
       "event_id": "88d26f5e-9ee0-5692-bf7b-dd1e496c676d",
       "expected_group_id": "tenant-hot:staging:search:request-timeout:batch-8",
       "expected_group_key": "tenant-hot:staging:search:request-timeout",
+      "expected_incident_id": "tenant-hot:staging:search:request-timeout:batch-8",
+      "expected_incident_key": "tenant-hot:staging:search:request-timeout",
       "expected_relation": "primary",
       "scenario": "hot_tenant"
     },
@@ -1623,6 +2027,8 @@
       "event_id": "b4659826-23cd-50d4-95f5-ecbc21a65511",
       "expected_group_id": "tenant-hot:staging:search:request-timeout:batch-8",
       "expected_group_key": "tenant-hot:staging:search:request-timeout",
+      "expected_incident_id": "tenant-hot:staging:search:request-timeout:batch-8",
+      "expected_incident_key": "tenant-hot:staging:search:request-timeout",
       "expected_relation": "primary",
       "scenario": "hot_tenant"
     },
@@ -1631,6 +2037,8 @@
       "event_id": "e645f038-24b1-5d90-a8af-fcd9642f61da",
       "expected_group_id": "tenant-hot:staging:search:request-timeout:batch-8",
       "expected_group_key": "tenant-hot:staging:search:request-timeout",
+      "expected_incident_id": "tenant-hot:staging:search:request-timeout:batch-8",
+      "expected_incident_key": "tenant-hot:staging:search:request-timeout",
       "expected_relation": "primary",
       "scenario": "hot_tenant"
     },
@@ -1639,6 +2047,8 @@
       "event_id": "34d92408-2fd7-539c-818e-481b503ee0ee",
       "expected_group_id": "tenant-hot:staging:search:request-timeout:batch-8",
       "expected_group_key": "tenant-hot:staging:search:request-timeout",
+      "expected_incident_id": "tenant-hot:staging:search:request-timeout:batch-8",
+      "expected_incident_key": "tenant-hot:staging:search:request-timeout",
       "expected_relation": "primary",
       "scenario": "hot_tenant"
     },
@@ -1647,6 +2057,8 @@
       "event_id": "e1d65b90-c51a-5c90-93ca-f623beed67b1",
       "expected_group_id": "tenant-cold-1:staging:search:request-timeout:batch-8",
       "expected_group_key": "tenant-cold-1:staging:search:request-timeout",
+      "expected_incident_id": "tenant-cold-1:staging:search:request-timeout:batch-8",
+      "expected_incident_key": "tenant-cold-1:staging:search:request-timeout",
       "expected_relation": "primary",
       "scenario": "hot_tenant"
     },
@@ -1655,6 +2067,8 @@
       "event_id": "0d7bed36-bdbf-5281-850d-a6df4092bd57",
       "expected_group_id": "tenant-cold-2:staging:search:request-timeout:batch-8",
       "expected_group_key": "tenant-cold-2:staging:search:request-timeout",
+      "expected_incident_id": "tenant-cold-2:staging:search:request-timeout:batch-8",
+      "expected_incident_key": "tenant-cold-2:staging:search:request-timeout",
       "expected_relation": "primary",
       "scenario": "hot_tenant"
     },
@@ -1663,6 +2077,8 @@
       "event_id": "ce61c595-839a-5656-af4f-e20ddb8cb9e6",
       "expected_group_id": "tenant-1:staging:order:high-error-rate:batch-9",
       "expected_group_key": "tenant-1:staging:order:high-error-rate",
+      "expected_incident_id": "tenant-1:staging:order:high-error-rate:batch-9",
+      "expected_incident_key": "tenant-1:staging:order:high-error-rate",
       "expected_relation": "primary",
       "scenario": "exact_duplicate"
     },
@@ -1671,6 +2087,8 @@
       "event_id": "ce61c595-839a-5656-af4f-e20ddb8cb9e6",
       "expected_group_id": "tenant-1:staging:order:high-error-rate:batch-9",
       "expected_group_key": "tenant-1:staging:order:high-error-rate",
+      "expected_incident_id": "tenant-1:staging:order:high-error-rate:batch-9",
+      "expected_incident_key": "tenant-1:staging:order:high-error-rate",
       "expected_relation": "primary",
       "scenario": "exact_duplicate"
     },
@@ -1679,6 +2097,8 @@
       "event_id": "b1a9ab79-0744-5a38-955d-f8f449a50aa1",
       "expected_group_id": "tenant-1:staging:payment:latency-high:batch-9",
       "expected_group_key": "tenant-1:staging:payment:latency-high",
+      "expected_incident_id": "tenant-1:staging:payment:latency-high:batch-9",
+      "expected_incident_key": "tenant-1:staging:payment:latency-high",
       "expected_relation": "primary",
       "scenario": "multi_instance"
     },
@@ -1687,6 +2107,8 @@
       "event_id": "562abae7-a469-5c19-9074-c78123b08fba",
       "expected_group_id": "tenant-1:staging:payment:latency-high:batch-9",
       "expected_group_key": "tenant-1:staging:payment:latency-high",
+      "expected_incident_id": "tenant-1:staging:payment:latency-high:batch-9",
+      "expected_incident_key": "tenant-1:staging:payment:latency-high",
       "expected_relation": "primary",
       "scenario": "multi_instance"
     },
@@ -1695,6 +2117,8 @@
       "event_id": "05140b8c-aeae-5dc5-8ce2-b693b639c936",
       "expected_group_id": "tenant-1:staging:payment:latency-high:batch-9",
       "expected_group_key": "tenant-1:staging:payment:latency-high",
+      "expected_incident_id": "tenant-1:staging:payment:latency-high:batch-9",
+      "expected_incident_key": "tenant-1:staging:payment:latency-high",
       "expected_relation": "primary",
       "scenario": "multi_instance"
     },
@@ -1703,6 +2127,8 @@
       "event_id": "ff778d86-1730-552e-a901-a2a8a25cd51a",
       "expected_group_id": "tenant-1:staging:payment:latency-high:batch-9",
       "expected_group_key": "tenant-1:staging:payment:latency-high",
+      "expected_incident_id": "tenant-1:staging:payment:latency-high:batch-9",
+      "expected_incident_key": "tenant-1:staging:payment:latency-high",
       "expected_relation": "primary",
       "scenario": "multi_instance"
     },
@@ -1711,30 +2137,38 @@
       "event_id": "81107d7a-e45d-57e1-86ea-0d5231124728",
       "expected_group_id": "tenant-1:staging:postgres:connection-pool-exhausted:batch-9",
       "expected_group_key": "tenant-1:staging:postgres:connection-pool-exhausted",
+      "expected_incident_id": "tenant-1:staging:postgres:connection-pool-exhausted:batch-9",
+      "expected_incident_key": "tenant-1:staging:postgres:connection-pool-exhausted",
       "expected_relation": "root",
       "scenario": "dependency_cascade"
     },
     {
       "delivery_index": 214,
       "event_id": "14171865-bdc2-58ee-8748-480b49b97e68",
-      "expected_group_id": "tenant-1:staging:postgres:connection-pool-exhausted:batch-9",
-      "expected_group_key": "tenant-1:staging:postgres:connection-pool-exhausted",
+      "expected_group_id": "tenant-1:staging:payment:dependency-timeout:batch-9",
+      "expected_group_key": "tenant-1:staging:payment:dependency-timeout",
+      "expected_incident_id": "tenant-1:staging:postgres:connection-pool-exhausted:batch-9",
+      "expected_incident_key": "tenant-1:staging:postgres:connection-pool-exhausted",
       "expected_relation": "symptom",
       "scenario": "dependency_cascade"
     },
     {
       "delivery_index": 215,
       "event_id": "038f8699-ff65-5a17-9066-672fb4233b5a",
-      "expected_group_id": "tenant-1:staging:postgres:connection-pool-exhausted:batch-9",
-      "expected_group_key": "tenant-1:staging:postgres:connection-pool-exhausted",
+      "expected_group_id": "tenant-1:staging:order:dependency-timeout:batch-9",
+      "expected_group_key": "tenant-1:staging:order:dependency-timeout",
+      "expected_incident_id": "tenant-1:staging:postgres:connection-pool-exhausted:batch-9",
+      "expected_incident_key": "tenant-1:staging:postgres:connection-pool-exhausted",
       "expected_relation": "symptom",
       "scenario": "dependency_cascade"
     },
     {
       "delivery_index": 216,
       "event_id": "63517410-5d64-5d68-beda-9bbc778ade46",
-      "expected_group_id": "tenant-1:staging:postgres:connection-pool-exhausted:batch-9",
-      "expected_group_key": "tenant-1:staging:postgres:connection-pool-exhausted",
+      "expected_group_id": "tenant-1:staging:gateway:high-5xx:batch-9",
+      "expected_group_key": "tenant-1:staging:gateway:high-5xx",
+      "expected_incident_id": "tenant-1:staging:postgres:connection-pool-exhausted:batch-9",
+      "expected_incident_key": "tenant-1:staging:postgres:connection-pool-exhausted",
       "expected_relation": "symptom",
       "scenario": "dependency_cascade"
     },
@@ -1743,6 +2177,8 @@
       "event_id": "a7cbcb3d-5b13-5637-b8f0-33f87a673ea6",
       "expected_group_id": "tenant-1:staging:inventory:queue-lag:batch-9",
       "expected_group_key": "tenant-1:staging:inventory:queue-lag",
+      "expected_incident_id": null,
+      "expected_incident_key": null,
       "expected_relation": "primary",
       "scenario": "out_of_order"
     },
@@ -1751,6 +2187,8 @@
       "event_id": "ac6bcf0e-9fc3-5088-913f-a8d9743d6ebf",
       "expected_group_id": "tenant-1:staging:inventory:queue-lag:batch-9",
       "expected_group_key": "tenant-1:staging:inventory:queue-lag",
+      "expected_incident_id": null,
+      "expected_incident_key": null,
       "expected_relation": "primary",
       "scenario": "out_of_order"
     },
@@ -1759,6 +2197,8 @@
       "event_id": "d39ce7a5-72b9-59ed-91e8-035bffef45a2",
       "expected_group_id": "tenant-1:staging:catalog:cpu-high:batch-9",
       "expected_group_key": "tenant-1:staging:catalog:cpu-high",
+      "expected_incident_id": "tenant-1:staging:catalog:cpu-high:batch-9",
+      "expected_incident_key": "tenant-1:staging:catalog:cpu-high",
       "expected_relation": "primary",
       "scenario": "delayed"
     },
@@ -1767,6 +2207,8 @@
       "event_id": "7d09569b-378a-596b-a049-fd8f599dcfa4",
       "expected_group_id": "tenant-hot:staging:search:request-timeout:batch-9",
       "expected_group_key": "tenant-hot:staging:search:request-timeout",
+      "expected_incident_id": "tenant-hot:staging:search:request-timeout:batch-9",
+      "expected_incident_key": "tenant-hot:staging:search:request-timeout",
       "expected_relation": "primary",
       "scenario": "hot_tenant"
     },
@@ -1775,6 +2217,8 @@
       "event_id": "cfb0982f-468f-574e-b96c-2e9b17bdd35a",
       "expected_group_id": "tenant-hot:staging:search:request-timeout:batch-9",
       "expected_group_key": "tenant-hot:staging:search:request-timeout",
+      "expected_incident_id": "tenant-hot:staging:search:request-timeout:batch-9",
+      "expected_incident_key": "tenant-hot:staging:search:request-timeout",
       "expected_relation": "primary",
       "scenario": "hot_tenant"
     },
@@ -1783,6 +2227,8 @@
       "event_id": "298fd21f-47cb-5d29-b959-1911b2dbb37c",
       "expected_group_id": "tenant-hot:staging:search:request-timeout:batch-9",
       "expected_group_key": "tenant-hot:staging:search:request-timeout",
+      "expected_incident_id": "tenant-hot:staging:search:request-timeout:batch-9",
+      "expected_incident_key": "tenant-hot:staging:search:request-timeout",
       "expected_relation": "primary",
       "scenario": "hot_tenant"
     },
@@ -1791,6 +2237,8 @@
       "event_id": "c5a6d2c2-6d31-5b12-bb9a-bbf622a2a12e",
       "expected_group_id": "tenant-hot:staging:search:request-timeout:batch-9",
       "expected_group_key": "tenant-hot:staging:search:request-timeout",
+      "expected_incident_id": "tenant-hot:staging:search:request-timeout:batch-9",
+      "expected_incident_key": "tenant-hot:staging:search:request-timeout",
       "expected_relation": "primary",
       "scenario": "hot_tenant"
     },
@@ -1799,6 +2247,8 @@
       "event_id": "88a7c859-df74-570d-ada9-9091b2a36e9d",
       "expected_group_id": "tenant-hot:staging:search:request-timeout:batch-9",
       "expected_group_key": "tenant-hot:staging:search:request-timeout",
+      "expected_incident_id": "tenant-hot:staging:search:request-timeout:batch-9",
+      "expected_incident_key": "tenant-hot:staging:search:request-timeout",
       "expected_relation": "primary",
       "scenario": "hot_tenant"
     },
@@ -1807,6 +2257,8 @@
       "event_id": "3daf5d05-552f-53be-aad7-bee86bb02bb1",
       "expected_group_id": "tenant-hot:staging:search:request-timeout:batch-9",
       "expected_group_key": "tenant-hot:staging:search:request-timeout",
+      "expected_incident_id": "tenant-hot:staging:search:request-timeout:batch-9",
+      "expected_incident_key": "tenant-hot:staging:search:request-timeout",
       "expected_relation": "primary",
       "scenario": "hot_tenant"
     },
@@ -1815,6 +2267,8 @@
       "event_id": "fff88ef8-1126-5b38-b264-d8e20e1e929b",
       "expected_group_id": "tenant-hot:staging:search:request-timeout:batch-9",
       "expected_group_key": "tenant-hot:staging:search:request-timeout",
+      "expected_incident_id": "tenant-hot:staging:search:request-timeout:batch-9",
+      "expected_incident_key": "tenant-hot:staging:search:request-timeout",
       "expected_relation": "primary",
       "scenario": "hot_tenant"
     },
@@ -1823,6 +2277,8 @@
       "event_id": "be777f98-b1fd-5794-8a41-b327061efb05",
       "expected_group_id": "tenant-hot:staging:search:request-timeout:batch-9",
       "expected_group_key": "tenant-hot:staging:search:request-timeout",
+      "expected_incident_id": "tenant-hot:staging:search:request-timeout:batch-9",
+      "expected_incident_key": "tenant-hot:staging:search:request-timeout",
       "expected_relation": "primary",
       "scenario": "hot_tenant"
     },
@@ -1831,6 +2287,8 @@
       "event_id": "d7f27e99-02b3-5163-acce-cf7c74ba9d0e",
       "expected_group_id": "tenant-cold-1:staging:search:request-timeout:batch-9",
       "expected_group_key": "tenant-cold-1:staging:search:request-timeout",
+      "expected_incident_id": "tenant-cold-1:staging:search:request-timeout:batch-9",
+      "expected_incident_key": "tenant-cold-1:staging:search:request-timeout",
       "expected_relation": "primary",
       "scenario": "hot_tenant"
     },
@@ -1839,12 +2297,14 @@
       "event_id": "f7dd1eae-7653-5d36-8158-28b48e0c5af4",
       "expected_group_id": "tenant-cold-2:staging:search:request-timeout:batch-9",
       "expected_group_key": "tenant-cold-2:staging:search:request-timeout",
+      "expected_incident_id": "tenant-cold-2:staging:search:request-timeout:batch-9",
+      "expected_incident_key": "tenant-cold-2:staging:search:request-timeout",
       "expected_relation": "primary",
       "scenario": "hot_tenant"
     }
   ],
   "scale": 10,
-  "schema_version": "storm-fixture/v1",
+  "schema_version": "storm-fixture/v2",
   "seed": 20260814,
   "unique_event_count": 220
 }

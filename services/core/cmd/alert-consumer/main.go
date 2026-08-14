@@ -13,6 +13,7 @@ import (
 	"github.com/redis/go-redis/v9"
 	"github.com/relayops/relayops/services/core/internal/alertconsumer"
 	"github.com/relayops/relayops/services/core/internal/config"
+	"github.com/relayops/relayops/services/core/internal/domain"
 	"github.com/relayops/relayops/services/core/internal/realtime"
 	"github.com/relayops/relayops/services/core/internal/storage"
 )
@@ -68,6 +69,9 @@ func main() {
 		RawRetryTopic: cfg.AlertRawRetryTopic, NormalizedRetryTopic: cfg.AlertNormalizedRetryTopic,
 		DLQTopic: cfg.AlertDLQTopic, NormalizerGroup: cfg.AlertNormalizerGroup,
 		ProjectorGroup: cfg.AlertProjectorGroup, CommanderID: commander.ID,
+		CorrelationPolicy: domain.CorrelationPolicy{StrategyVersion: cfg.AlertGroupStrategy, SelectedLabels: cfg.AlertGroupLabels,
+			GroupWait: cfg.AlertGroupWait, GroupInterval: cfg.AlertGroupInterval, RepeatInterval: cfg.AlertRepeatInterval,
+			TopologyWindow: cfg.AlertTopologyWindow},
 	}, logger)
 	defer consumer.Close()
 	runCtx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)

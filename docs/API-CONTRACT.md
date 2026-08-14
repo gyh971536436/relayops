@@ -98,6 +98,8 @@ Agent 进展同时转换为 `agent.run.started / agent.step.completed / agent.ru
 
 相同 `tenant_id + source + source_event_id` 重试返回同一个 Event ID 且 `created=false`。后续由 Raw Normalizer 和 Normalized Projector Consumer 处理。设置 `ALERT_ASYNC_ENABLED=true` 可以让旧 `/internal/v1/alerts` 也走该异步链路；默认关闭以保持现有 API 响应兼容。
 
+Normalized Projector 使用确定性 Group Key 形成 AlertGroup，经过 `group_wait` 后创建或关联 Incident。房间成员通过 `GET /api/v1/incidents/{incidentID}/alert-groups` 查询 Group、成员、拓扑抑制关系和版本化 CorrelationDecision。
+
 ## Durable Agent Worker
 
 Core 在 AgentRun 事务中创建持久 AgentTask。Worker 使用 `X-RelayOps-Internal-Token` 调用：

@@ -41,11 +41,21 @@ func TestLoadAlertStreamConfiguration(t *testing.T) {
 	if !cfg.AlertAsyncEnabled || cfg.AlertRawTopic != "custom.raw" || cfg.AlertNormalizedTopic == "" || cfg.AlertNormalizerGroup == "" {
 		t.Fatalf("unexpected alert stream config: %#v", cfg)
 	}
+	if cfg.AlertGroupStrategy == "" || cfg.AlertGroupWait <= 0 || cfg.AlertTopologyWindow <= 0 {
+		t.Fatalf("unexpected correlation config: %#v", cfg)
+	}
 }
 
 func TestLoadRejectsMalformedAlertAsyncFlag(t *testing.T) {
 	t.Setenv("ALERT_ASYNC_ENABLED", "sometimes")
 	if _, err := Load(); err == nil {
 		t.Fatal("malformed async flag accepted")
+	}
+}
+
+func TestLoadRejectsNonPositiveCorrelationDuration(t *testing.T) {
+	t.Setenv("ALERT_GROUP_WAIT", "0s")
+	if _, err := Load(); err == nil {
+		t.Fatal("non-positive group wait accepted")
 	}
 }

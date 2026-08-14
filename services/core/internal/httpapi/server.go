@@ -74,6 +74,7 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("GET /api/v1/incidents/{incidentID}", s.requireAuth(http.HandlerFunc(s.getIncident)))
 	mux.Handle("PATCH /api/v1/incidents/{incidentID}/status", s.requireAuth(http.HandlerFunc(s.transitionIncident)))
 	mux.Handle("GET /api/v1/incidents/{incidentID}/events", s.requireAuth(http.HandlerFunc(s.listEvents)))
+	mux.Handle("GET /api/v1/incidents/{incidentID}/alert-groups", s.requireAuth(http.HandlerFunc(s.listIncidentAlertGroups)))
 	mux.Handle("POST /api/v1/incidents/{incidentID}/messages", s.requireAuth(http.HandlerFunc(s.postMessage)))
 	mux.Handle("POST /api/v1/incidents/{incidentID}/agent-runs", s.requireAuth(http.HandlerFunc(s.startAgentRun)))
 	mux.Handle("GET /api/v1/incidents/{incidentID}/agent-runs/latest", s.requireAuth(http.HandlerFunc(s.getLatestAgentRun)))
@@ -112,6 +113,15 @@ func (s *Server) createFeedback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusCreated, map[string]any{"data": value})
+}
+
+func (s *Server) listIncidentAlertGroups(w http.ResponseWriter, r *http.Request) {
+	items, err := s.store.ListIncidentAlertGroups(r.Context(), currentUser(r).ID, r.PathValue("incidentID"))
+	if err != nil {
+		writeError(w, err, "alert groups not found")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"data": items})
 }
 func (s *Server) createArtifactRelease(w http.ResponseWriter, r *http.Request) {
 	user := currentUser(r)

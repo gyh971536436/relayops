@@ -54,6 +54,7 @@ def _dataset_summary(storm: GeneratedStorm) -> dict[str, Any]:
     unique_events = {item["event_id"] for item in storm.events}
     legacy_keys = {(item["source"], item["legacy_fingerprint"]) for item in storm.events}
     expected_groups = {item["expected_group_id"] for item in storm.expectations}
+    expected_incidents = {item["expected_incident_id"] for item in storm.expectations if item["expected_incident_id"]}
     firing_keys = {
         (item["source"], item["legacy_fingerprint"])
         for item in storm.events if item["status"] == "FIRING"
@@ -65,7 +66,9 @@ def _dataset_summary(storm: GeneratedStorm) -> dict[str, Any]:
         "legacy_unique_fingerprints": len(legacy_keys),
         "legacy_projected_incidents": len(firing_keys),
         "expected_alert_groups_after_phase2": len(expected_groups),
+        "expected_incidents_after_phase2": len(expected_incidents),
         "legacy_amplification_per_expected_group": round(len(firing_keys) / len(expected_groups), 4),
+        "legacy_amplification_per_expected_incident": round(len(firing_keys) / len(expected_incidents), 4),
         "agent_runs": {"status": "not_measured", "reason": "当前告警入口不会自动启动 AgentRun"},
     }
 
@@ -150,7 +153,7 @@ def build_report(args: argparse.Namespace) -> dict[str, Any]:
     events_path, expected_path = write_storm(storm, fixtures_dir)
     dataset_hash = hashlib.sha256(events_path.read_bytes()).hexdigest()
     report: dict[str, Any] = {
-        "schema_version": "storm-baseline/v1",
+        "schema_version": "storm-baseline/v2",
         "mode": args.mode,
         "generated_at_unix": int(time.time()),
         "git": _git_metadata(),
@@ -159,7 +162,10 @@ def build_report(args: argparse.Namespace) -> dict[str, Any]:
         "generation": {"duration_seconds": round(generation_seconds, 6), "events_per_second": round(len(storm.events) / generation_seconds, 3) if generation_seconds else None},
         "current_semantics": _dataset_summary(storm),
         "measurements": {
-            "consumer_lag": {"status": "not_instrumented", "reason": "阶段 1 才建立 alerts.raw/normalized consumer"},
+            "consumer_lag": {
+                "status": "not_instrumented",
+                "reason": "阶段 2 尚未采集 Kafka Offset Lag，计划在阶段 6 的容量压测中补齐",
+            },
             "database_pool": {"status": "not_measured", "reason": "offline 基线未启动 Core；live 模式由 /metrics 另行留档"},
             "websocket": {"status": "not_measured", "reason": "阶段 0 不修改实时链路"},
         },

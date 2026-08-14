@@ -68,7 +68,7 @@ def _event(
         "starts_at": _iso(starts_at),
         "ends_at": _iso(received_at) if status == "RESOLVED" else None,
         "received_at": _iso(received_at),
-        "labels": {"instance": instance, "team": f"{service}-team"},
+        "labels": {"instance": instance, "team": f"{service}-team", "cluster": logical_id.split(":", 1)[0]},
         "annotations": {
             "summary": f"{service} {alert_class} {status.lower()}",
             "fixture_batch": logical_id.split(":", 1)[0],
@@ -89,15 +89,18 @@ def generate_storm(scale: int = 10, seed: int = 20260814) -> GeneratedStorm:
     events: list[dict[str, Any]] = []
     expectations: list[dict[str, Any]] = []
 
-    def append(event: dict[str, Any], scenario: str, group: str, relation: str = "primary") -> None:
+    def append(event: dict[str, Any], scenario: str, incident_key: str | None, relation: str = "primary") -> None:
         generation = str(event["annotations"]["fixture_batch"])
+        group_key = ":".join((event["tenant_id"], event["environment"], event["service"], event["alert_class"]))
         events.append(event)
         expectations.append({
             "delivery_index": len(events) - 1,
             "event_id": event["event_id"],
             "scenario": scenario,
-            "expected_group_key": group,
-            "expected_group_id": f"{group}:{generation}",
+            "expected_group_key": group_key,
+            "expected_group_id": f"{group_key}:{generation}",
+            "expected_incident_key": incident_key,
+            "expected_incident_id": f"{incident_key}:{generation}" if incident_key else None,
             "expected_relation": relation,
         })
 
@@ -151,8 +154,8 @@ def generate_storm(scale: int = 10, seed: int = 20260814) -> GeneratedStorm:
             starts_at=base + timedelta(seconds=20), received_at=base + timedelta(seconds=23),
             instance="inventory-0", legacy_fingerprint=shared_fingerprint,
         )
-        append(resolved, "out_of_order", f"{tenant}:staging:inventory:queue-lag")
-        append(firing, "out_of_order", f"{tenant}:staging:inventory:queue-lag")
+        append(resolved, "out_of_order", None)
+        append(firing, "out_of_order", None)
 
         append(_event(
             seed=seed, logical_id=f"{prefix}:delayed", tenant=tenant,
@@ -180,7 +183,7 @@ def write_storm(storm: GeneratedStorm, output_dir: Path) -> tuple[Path, Path]:
     event_text = "".join(json.dumps(item, ensure_ascii=False, sort_keys=True) + "\n" for item in storm.events)
     events_path.write_text(event_text, encoding="utf-8")
     manifest = {
-        "schema_version": "storm-fixture/v1",
+        "schema_version": "storm-fixture/v2",
         "seed": storm.seed,
         "scale": storm.scale,
         "delivery_count": len(storm.events),

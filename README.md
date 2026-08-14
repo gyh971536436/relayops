@@ -29,6 +29,7 @@ AI 原生故障协同与安全执行平台。
 - [Agent Harness 深度优化实施手册](docs/AGENT-HARNESS-OPTIMIZATION.md)
 - [告警风暴与高并发 Incident Agent 升级路线](docs/ALERT-STORM-INCIDENT-PLATFORM-UPGRADE.md)
 - [告警风暴升级 Phase 1：流式接入与归一化](docs/ALERT-STORM-PHASE1.md)
+- [告警风暴升级 Phase 2：分组、抑制与 Incident 关联](docs/ALERT-STORM-PHASE2.md)
 - [后端升级 Phase 5：异步执行与恢复](docs/backend-upgrades/PHASE5-异步执行与恢复.md)
 - [后端升级 Phase 7：连接池与水平扩展](docs/backend-upgrades/PHASE7-连接池与水平扩展.md)
 - [后端升级 Phase 8：Kafka/Redpanda Consumer 闭环](docs/backend-upgrades/PHASE8-Kafka消费者闭环.md)

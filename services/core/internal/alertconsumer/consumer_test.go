@@ -18,9 +18,12 @@ func (f *fakeRepository) NormalizeAlertEvent(context.Context, string, storage.Ou
 	f.normalized++
 	return true, nil
 }
-func (f *fakeRepository) ProjectNormalizedAlert(context.Context, string, string, storage.OutboxMessage, domain.AlertEnvelopeV1) (domain.AlertIngestResult, bool, error) {
+func (f *fakeRepository) ProjectNormalizedAlert(context.Context, string, string, storage.OutboxMessage, domain.AlertEnvelopeV1, domain.CorrelationPolicy) (domain.AlertCorrelationResult, bool, error) {
 	f.projected++
-	return domain.AlertIngestResult{}, true, nil
+	return domain.AlertCorrelationResult{}, true, nil
+}
+func (f *fakeRepository) FlushReadyAlertGroups(context.Context, string, domain.CorrelationPolicy, int) ([]domain.RoomEvent, error) {
+	return nil, nil
 }
 func (f *fakeRepository) MarkAlertEventFailed(context.Context, string, error) error { return nil }
 

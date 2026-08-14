@@ -21,7 +21,8 @@ const maxRetryCount = 3
 
 type Repository interface {
 	NormalizeAlertEvent(context.Context, string, storage.OutboxMessage, domain.AlertEnvelopeV1, string) (bool, error)
-	ProjectNormalizedAlert(context.Context, string, string, storage.OutboxMessage, domain.AlertEnvelopeV1) (domain.AlertIngestResult, bool, error)
+	ProjectNormalizedAlert(context.Context, string, string, storage.OutboxMessage, domain.AlertEnvelopeV1, domain.CorrelationPolicy) (domain.AlertCorrelationResult, bool, error)
+	FlushReadyAlertGroups(context.Context, string, domain.CorrelationPolicy, int) ([]domain.RoomEvent, error)
 	MarkAlertEventFailed(context.Context, string, error) error
 }
 
@@ -37,6 +38,8 @@ type Options struct {
 	NormalizerGroup      string
 	ProjectorGroup       string
 	CommanderID          string
+	CorrelationPolicy    domain.CorrelationPolicy
+	FlushInterval        time.Duration
 }
 
 type Stats struct {
@@ -88,6 +91,9 @@ func New(repo Repository, publisher EventPublisher, options Options, logger *slo
 	if options.ProjectorGroup == "" {
 		options.ProjectorGroup = "relayops-alert-projector-v1"
 	}
+	if options.FlushInterval <= 0 {
+		options.FlushInterval = time.Second
+	}
 	reader := func(topic, group string) *kafka.Reader {
 		return kafka.NewReader(kafka.ReaderConfig{Brokers: options.Brokers, Topic: topic, GroupID: group, MinBytes: 1, MaxBytes: 10e6, CommitInterval: 0})
 	}
@@ -138,6 +144,7 @@ func (c *Consumer) Run(ctx context.Context) error {
 	}
 	done := make(chan struct{})
 	go func() { wg.Wait(); close(done) }()
+	go c.flushLoop(ctx)
 	select {
 	case <-ctx.Done():
 		return nil
@@ -146,6 +153,30 @@ func (c *Consumer) Run(ctx context.Context) error {
 		return err
 	case <-done:
 		return nil
+	}
+}
+
+func (c *Consumer) flushLoop(ctx context.Context) {
+	ticker := time.NewTicker(c.options.FlushInterval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			events, err := c.repo.FlushReadyAlertGroups(ctx, c.options.CommanderID, c.options.CorrelationPolicy, 20)
+			if err != nil {
+				if ctx.Err() == nil && c.logger != nil {
+					c.logger.Warn("flush alert groups failed", "error", err)
+				}
+				continue
+			}
+			if c.publisher != nil {
+				for _, event := range events {
+					c.publisher.Publish(event)
+				}
+			}
+		}
 	}
 }
 
@@ -214,7 +245,7 @@ func (c *Consumer) process(ctx context.Context, stage string, item storage.Outbo
 		if item.EventType != "alert.normalized" {
 			return false, domain.ErrInvalid
 		}
-		result, processed, err := c.repo.ProjectNormalizedAlert(ctx, c.options.ProjectorGroup, c.options.CommanderID, item, envelope)
+		result, processed, err := c.repo.ProjectNormalizedAlert(ctx, c.options.ProjectorGroup, c.options.CommanderID, item, envelope, c.options.CorrelationPolicy)
 		if err != nil || !processed {
 			return processed, err
 		}

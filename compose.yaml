@@ -194,6 +194,12 @@ services:
       ALERT_DLQ_TOPIC: alerts.dlq.v1
       ALERT_NORMALIZER_GROUP: relayops-alert-normalizer-v1
       ALERT_PROJECTOR_GROUP: relayops-alert-projector-v1
+      ALERT_GROUP_STRATEGY: deterministic-v1
+      ALERT_GROUP_LABELS: cluster,namespace
+      ALERT_GROUP_WAIT: 5s
+      ALERT_GROUP_INTERVAL: 5m
+      ALERT_REPEAT_INTERVAL: 4h
+      ALERT_TOPOLOGY_WINDOW: 10m
       INSTANCE_ID: alert-consumer
       HEARTBEAT_STALE_AFTER: 30s
       REALTIME_REDIS_CHANNEL: relayops:room-events:v1

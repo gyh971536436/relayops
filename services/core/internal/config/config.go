@@ -33,6 +33,12 @@ type Config struct {
 	AlertDLQTopic             string
 	AlertNormalizerGroup      string
 	AlertProjectorGroup       string
+	AlertGroupStrategy        string
+	AlertGroupLabels          []string
+	AlertGroupWait            time.Duration
+	AlertGroupInterval        time.Duration
+	AlertRepeatInterval       time.Duration
+	AlertTopologyWindow       time.Duration
 	ExecutorBaseURL           string
 	ExecutorToken             string
 	DBMaxConns                int
@@ -118,6 +124,22 @@ func Load() (Config, error) {
 	if err != nil {
 		return Config{}, err
 	}
+	alertGroupWait, err := parseDuration("ALERT_GROUP_WAIT", "5s")
+	if err != nil {
+		return Config{}, err
+	}
+	alertGroupInterval, err := parseDuration("ALERT_GROUP_INTERVAL", "5m")
+	if err != nil {
+		return Config{}, err
+	}
+	alertRepeatInterval, err := parseDuration("ALERT_REPEAT_INTERVAL", "4h")
+	if err != nil {
+		return Config{}, err
+	}
+	alertTopologyWindow, err := parseDuration("ALERT_TOPOLOGY_WINDOW", "10m")
+	if err != nil {
+		return Config{}, err
+	}
 	parseInt := func(key string, fallback int) (int, error) {
 		value, parseErr := strconv.Atoi(env(key, fmt.Sprintf("%d", fallback)))
 		if parseErr != nil {
@@ -181,6 +203,12 @@ func Load() (Config, error) {
 		AlertDLQTopic:             env("ALERT_DLQ_TOPIC", "alerts.dlq.v1"),
 		AlertNormalizerGroup:      env("ALERT_NORMALIZER_GROUP", "relayops-alert-normalizer-v1"),
 		AlertProjectorGroup:       env("ALERT_PROJECTOR_GROUP", "relayops-alert-projector-v1"),
+		AlertGroupStrategy:        env("ALERT_GROUP_STRATEGY", "deterministic-v1"),
+		AlertGroupLabels:          splitCSV(env("ALERT_GROUP_LABELS", "cluster,namespace")),
+		AlertGroupWait:            alertGroupWait,
+		AlertGroupInterval:        alertGroupInterval,
+		AlertRepeatInterval:       alertRepeatInterval,
+		AlertTopologyWindow:       alertTopologyWindow,
 		ExecutorBaseURL:           env("EXECUTOR_BASE_URL", "http://localhost:8070"),
 		ExecutorToken:             env("EXECUTOR_INTERNAL_TOKEN", "local-executor-secret"),
 		DBMaxConns:                dbMaxConns,
@@ -213,6 +241,9 @@ func Load() (Config, error) {
 	}
 	if cfg.RedisPoolSize < 1 || cfg.RedisMinIdleConns < 0 || cfg.RedisMinIdleConns > cfg.RedisPoolSize {
 		return Config{}, fmt.Errorf("invalid redis pool bounds")
+	}
+	if cfg.AlertGroupWait <= 0 || cfg.AlertGroupInterval <= 0 || cfg.AlertRepeatInterval <= 0 || cfg.AlertTopologyWindow <= 0 {
+		return Config{}, fmt.Errorf("alert correlation durations must be positive")
 	}
 	return cfg, nil
 }

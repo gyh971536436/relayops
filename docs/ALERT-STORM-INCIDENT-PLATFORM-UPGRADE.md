@@ -340,6 +340,8 @@ feat(alerts): add replayable normalized alert ingestion pipeline
 
 ## 阶段 2：Alert Group、抑制与确定性 Incident 关联
 
+> 实施状态：已完成。实现说明与验收见 `docs/ALERT-STORM-PHASE2.md`。
+
 ### 目标
 
 将大量原始告警压缩为少量可操作的 AlertGroup，并通过可解释规则创建或关联 Incident，阻止“一条告警启动一次 Agent”的任务放大。

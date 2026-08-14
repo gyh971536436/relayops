@@ -16,7 +16,7 @@ POST /internal/v1/alert-events
   → Redis Pub/Sub 尽力广播 RoomEvent
 ```
 
-阶段 1 没有实现 AlertGroup。Normalized Projector 暂时复用旧 `source + fingerprint` Incident 语义，阶段 2 才替换为 `AlertEvent → AlertGroup → Incident`。
+阶段 1 初始提交没有实现 AlertGroup；阶段 2 已将 Normalized Projector 替换为 `AlertEvent → AlertGroup → Incident`。本文件保留阶段 1 的接入与消息可靠性说明，当前关联语义以 `docs/ALERT-STORM-PHASE2.md` 为准。
 
 ## 2. API
 

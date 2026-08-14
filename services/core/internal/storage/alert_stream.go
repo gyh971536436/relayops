@@ -108,61 +108,45 @@ func (s *Store) NormalizeAlertEvent(ctx context.Context, consumer string, item O
 	return true, nil
 }
 
-// ProjectNormalizedAlert 在一个事务中完成 Inbox、旧 Alert/Incident 兼容投影和事件状态推进。
-func (s *Store) ProjectNormalizedAlert(ctx context.Context, consumer, commanderID string, item OutboxMessage, envelope domain.AlertEnvelopeV1) (domain.AlertIngestResult, bool, error) {
+// ProjectNormalizedAlert 在一个事务中完成 Inbox、AlertGroup 关联和事件状态推进。
+func (s *Store) ProjectNormalizedAlert(ctx context.Context, consumer, commanderID string, item OutboxMessage, envelope domain.AlertEnvelopeV1, policy domain.CorrelationPolicy) (domain.AlertCorrelationResult, bool, error) {
 	envelope = domain.NormalizeAlertEnvelope(envelope)
 	if consumer == "" || commanderID == "" || item.ID == "" || domain.ValidateAlertEnvelope(envelope) != nil {
-		return domain.AlertIngestResult{}, false, domain.ErrInvalid
+		return domain.AlertCorrelationResult{}, false, domain.ErrInvalid
 	}
 	ctx = telemetry.Context(ctx, envelope.TraceID)
-	input := domain.NormalizeAlertInput(envelope.ToAlertInput())
-	if domain.ValidateAlertInput(input) != nil {
-		return domain.AlertIngestResult{}, false, domain.ErrInvalid
-	}
-	labels, err := json.Marshal(input.Labels)
-	if err != nil {
-		return domain.AlertIngestResult{}, false, domain.ErrInvalid
-	}
-	annotations, err := json.Marshal(input.Annotations)
-	if err != nil {
-		return domain.AlertIngestResult{}, false, domain.ErrInvalid
-	}
-	rawPayload, err := json.Marshal(input)
-	if err != nil || len(rawPayload) > domain.MaxAlertPayloadBytes {
-		return domain.AlertIngestResult{}, false, domain.ErrInvalid
-	}
 	tx, err := s.pool.BeginTx(ctx, pgx.TxOptions{})
 	if err != nil {
-		return domain.AlertIngestResult{}, false, err
+		return domain.AlertCorrelationResult{}, false, err
 	}
 	defer tx.Rollback(ctx)
 	inserted, err := beginInboxTx(ctx, tx, consumer, item.ID)
 	if err != nil || !inserted {
 		if err != nil {
-			return domain.AlertIngestResult{}, false, err
+			return domain.AlertCorrelationResult{}, false, err
 		}
-		return domain.AlertIngestResult{}, false, tx.Commit(ctx)
+		return domain.AlertCorrelationResult{}, false, tx.Commit(ctx)
 	}
 	var currentStatus string
 	if err = tx.QueryRow(ctx, `SELECT processing_status FROM alert_events WHERE id=$1 FOR UPDATE`, envelope.EventID).Scan(&currentStatus); err != nil {
-		return domain.AlertIngestResult{}, false, translate(err)
+		return domain.AlertCorrelationResult{}, false, translate(err)
 	}
 	if currentStatus == "PROJECTED" {
-		return domain.AlertIngestResult{}, false, tx.Commit(ctx)
+		return domain.AlertCorrelationResult{}, false, tx.Commit(ctx)
 	}
 	if currentStatus != "NORMALIZED" {
-		return domain.AlertIngestResult{}, false, fmt.Errorf("alert event %s cannot project from %s", envelope.EventID, currentStatus)
+		return domain.AlertCorrelationResult{}, false, fmt.Errorf("alert event %s cannot project from %s", envelope.EventID, currentStatus)
 	}
-	result, err := ingestAlertTx(ctx, tx, commanderID, input, labels, annotations, rawPayload)
+	result, err := correlateAlertTx(ctx, tx, envelope, policy)
 	if err != nil {
-		return domain.AlertIngestResult{}, false, err
+		return domain.AlertCorrelationResult{}, false, err
 	}
 	_, err = tx.Exec(ctx, `UPDATE alert_events SET processing_status='PROJECTED',projected_at=now(),last_error=NULL WHERE id=$1`, envelope.EventID)
 	if err != nil {
-		return domain.AlertIngestResult{}, false, err
+		return domain.AlertCorrelationResult{}, false, err
 	}
 	if err = tx.Commit(ctx); err != nil {
-		return domain.AlertIngestResult{}, false, err
+		return domain.AlertCorrelationResult{}, false, err
 	}
 	return result, true, nil
 }
