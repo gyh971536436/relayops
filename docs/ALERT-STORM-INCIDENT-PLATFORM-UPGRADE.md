@@ -266,6 +266,8 @@ docs(architecture): define alert storm domain and capacity baseline
 
 ## 阶段 1：流式告警接入与归一化
 
+> 实施状态：已完成。实现说明与验收见 `docs/ALERT-STORM-PHASE1.md`。
+
 ### 目标
 
 让 Webhook 入口只完成可靠接入，不在请求链路同步创建 Agent 调查；通过 Redpanda 削峰并形成可重放的归一化流。

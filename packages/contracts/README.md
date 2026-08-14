@@ -1,8 +1,8 @@
 # RelayOps 共享契约
 
-`alert-envelope-v1.schema.json` 是告警源适配后的目标契约。阶段 0 先冻结 Schema，阶段 1 再生成 Go/Python 类型或校验器并接入 Redpanda。
+`alert-envelope-v1.schema.json` 是告警源适配后的共享契约。Go 类型和校验规则位于 `services/core/internal/domain/alerts.go`，阶段 1 已通过 `/internal/v1/alert-events` 接入 Redpanda 流水线。
 
-现有 `POST /internal/v1/alerts` 仍接收旧 `AlertInput`。兼容映射如下：
+现有 `POST /internal/v1/alerts` 仍接收旧 `AlertInput`；`ALERT_ASYNC_ENABLED=true` 时通过以下映射进入 V1 流水线：
 
 | AlertEnvelopeV1 | 旧 AlertInput |
 |---|---|

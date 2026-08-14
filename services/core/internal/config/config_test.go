@@ -30,3 +30,22 @@ func TestLoadRejectsMalformedPoolSize(t *testing.T) {
 		t.Fatal("malformed pool size accepted")
 	}
 }
+
+func TestLoadAlertStreamConfiguration(t *testing.T) {
+	t.Setenv("ALERT_ASYNC_ENABLED", "true")
+	t.Setenv("ALERT_RAW_TOPIC", "custom.raw")
+	cfg, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !cfg.AlertAsyncEnabled || cfg.AlertRawTopic != "custom.raw" || cfg.AlertNormalizedTopic == "" || cfg.AlertNormalizerGroup == "" {
+		t.Fatalf("unexpected alert stream config: %#v", cfg)
+	}
+}
+
+func TestLoadRejectsMalformedAlertAsyncFlag(t *testing.T) {
+	t.Setenv("ALERT_ASYNC_ENABLED", "sometimes")
+	if _, err := Load(); err == nil {
+		t.Fatal("malformed async flag accepted")
+	}
+}

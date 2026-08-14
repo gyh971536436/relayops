@@ -79,7 +79,10 @@ func main() {
 	bridgeCtx, bridgeCancel := context.WithCancel(context.Background())
 	defer bridgeCancel()
 	go realtimeBridge.Run(bridgeCtx)
-	api := httpapi.New(store, authService, hub, realtime.NewPresence(redisClient, 45*time.Second), redisHealthChecker{client: redisClient}, cfg.AgentInternalToken, cfg.AlertWebhookToken, demoUser.ID, logger, cfg.CORSOrigins)
+	api := httpapi.New(store, authService, hub, realtime.NewPresence(redisClient, 45*time.Second), redisHealthChecker{client: redisClient}, cfg.AgentInternalToken, cfg.AlertWebhookToken, demoUser.ID, logger, cfg.CORSOrigins, httpapi.AlertIngestionOptions{
+		AsyncEnabled: cfg.AlertAsyncEnabled, DefaultTenant: cfg.AlertDefaultTenant,
+		DefaultRegion: cfg.AlertDefaultRegion, RawTopic: cfg.AlertRawTopic,
+	})
 	server := &http.Server{Addr: cfg.HTTPAddr, Handler: api.Handler(), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 15 * time.Second, IdleTimeout: 60 * time.Second}
 	go func() {
 		logger.Info("relayops core listening", "addr", cfg.HTTPAddr)

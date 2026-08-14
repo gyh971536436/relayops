@@ -1,4 +1,4 @@
-.PHONY: infra-up infra-down core execution-worker agent demo-order web test build smoke agent-baseline storm-fixtures storm-baseline storm-baseline-live test-storm
+.PHONY: infra-up infra-down core execution-worker event-consumer alert-consumer agent demo-order web test build smoke agent-baseline storm-fixtures storm-baseline storm-baseline-live test-storm
 
 infra-up:
 	docker compose up -d postgres redis redpanda
@@ -11,6 +11,12 @@ core:
 
 execution-worker:
 	cd services/core && go run ./cmd/execution-worker
+
+event-consumer:
+	cd services/core && go run ./cmd/event-consumer
+
+alert-consumer:
+	cd services/core && go run ./cmd/alert-consumer
 
 agent:
 	cd services/agent && ../../.venv/bin/uvicorn app.main:app --reload --port 8000
@@ -46,6 +52,7 @@ test:
 build:
 	cd services/core && go build ./cmd/server
 	cd services/core && go build ./cmd/execution-worker
+	cd services/core && go build ./cmd/alert-consumer
 	cd services/executor && go build .
 	cd services/demo-order && go build .
 	cd apps/web && npm run build

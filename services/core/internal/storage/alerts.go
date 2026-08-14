@@ -80,9 +80,20 @@ func (s *Store) IngestAlert(ctx context.Context, commanderID string, raw domain.
 		return domain.AlertIngestResult{}, err
 	}
 	defer tx.Rollback(ctx)
+	result, err := ingestAlertTx(ctx, tx, commanderID, input, labels, annotations, rawPayload)
+	if err != nil {
+		return domain.AlertIngestResult{}, err
+	}
+	if err = tx.Commit(ctx); err != nil {
+		return domain.AlertIngestResult{}, err
+	}
+	return result, nil
+}
 
+// ingestAlertTx 让同步 HTTP 入口和异步 Normalized Consumer 共享完全相同的事务语义。
+func ingestAlertTx(ctx context.Context, tx pgx.Tx, commanderID string, input domain.AlertInput, labels, annotations, rawPayload []byte) (domain.AlertIngestResult, error) {
 	var existingID, existingStatus, existingIncidentID, incidentStatus, roomID string
-	err = tx.QueryRow(ctx, `SELECT a.id,a.status,a.incident_id,i.status,r.id FROM alerts a
+	err := tx.QueryRow(ctx, `SELECT a.id,a.status,a.incident_id,i.status,r.id FROM alerts a
 		JOIN incidents i ON i.id=a.incident_id JOIN rooms r ON r.incident_id=i.id
 		WHERE a.source=$1 AND a.fingerprint=$2 FOR UPDATE OF a`, input.Source, input.Fingerprint).
 		Scan(&existingID, &existingStatus, &existingIncidentID, &incidentStatus, &roomID)
@@ -157,9 +168,6 @@ func (s *Store) IngestAlert(ctx context.Context, commanderID string, raw domain.
 	alert, err := scanAlert(tx.QueryRow(ctx, `SELECT `+alertColumns+` FROM alerts a WHERE a.source=$1 AND a.fingerprint=$2`, input.Source, input.Fingerprint))
 	if err != nil {
 		return domain.AlertIngestResult{}, translate(err)
-	}
-	if err = tx.Commit(ctx); err != nil {
-		return domain.AlertIngestResult{}, err
 	}
 	return domain.AlertIngestResult{Alert: alert, Incident: incident, CreatedIncident: createdIncident, Changed: changed, Events: events}, nil
 }

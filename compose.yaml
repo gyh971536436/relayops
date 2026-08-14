@@ -77,6 +77,10 @@ services:
       DEMO_USER_PASSWORD: relayops-demo
       AGENT_INTERNAL_TOKEN: local-agent-callback-secret
       ALERT_WEBHOOK_TOKEN: local-alert-webhook-secret
+      ALERT_ASYNC_ENABLED: "false"
+      ALERT_DEFAULT_TENANT: default
+      ALERT_DEFAULT_REGION: local
+      ALERT_RAW_TOPIC: alerts.raw.v1
       EXECUTOR_BASE_URL: http://executor:8070
       EXECUTOR_INTERNAL_TOKEN: local-executor-secret
       OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4318
@@ -168,6 +172,42 @@ services:
         condition: service_healthy
     healthcheck:
       test: ["CMD", "/app/event-consumer", "healthcheck"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+
+  alert-consumer:
+    build:
+      context: ./services/core
+    command: ["/app/alert-consumer"]
+    environment:
+      DATABASE_URL: postgres://relayops:relayops@postgres:5432/relayops?sslmode=disable
+      REDIS_ADDR: redis:6379
+      DB_MAX_CONNS: 10
+      DB_MIN_CONNS: 1
+      DB_HEALTH_CHECK_PERIOD: 30s
+      KAFKA_BROKERS: redpanda:9092
+      ALERT_RAW_TOPIC: alerts.raw.v1
+      ALERT_NORMALIZED_TOPIC: alerts.normalized.v1
+      ALERT_RAW_RETRY_TOPIC: alerts.raw.v1.retry
+      ALERT_NORMALIZED_RETRY_TOPIC: alerts.normalized.v1.retry
+      ALERT_DLQ_TOPIC: alerts.dlq.v1
+      ALERT_NORMALIZER_GROUP: relayops-alert-normalizer-v1
+      ALERT_PROJECTOR_GROUP: relayops-alert-projector-v1
+      INSTANCE_ID: alert-consumer
+      HEARTBEAT_STALE_AFTER: 30s
+      REALTIME_REDIS_CHANNEL: relayops:room-events:v1
+      DEMO_USER_EMAIL: demo@relayops.local
+      JWT_SECRET: local-compose-secret-change-before-production
+    depends_on:
+      core:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      redpanda:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "/app/alert-consumer", "healthcheck"]
       interval: 10s
       timeout: 3s
       retries: 3

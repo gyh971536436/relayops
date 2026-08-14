@@ -27,28 +27,36 @@ const userKey contextKey = "user"
 const rollbackToolName = "rollback_demo_deployment"
 
 type Server struct {
-	store         *storage.Store
-	auth          *auth.Service
-	hub           *realtime.Hub
-	presence      *realtime.Presence
-	logger        *slog.Logger
-	origins       map[string]bool
-	upgrader      websocket.Upgrader
-	internalToken string
-	alertToken    string
-	commanderID   string
-	metrics       *telemetry.Metrics
-	redisPinger   RedisPinger
+	store          *storage.Store
+	auth           *auth.Service
+	hub            *realtime.Hub
+	presence       *realtime.Presence
+	logger         *slog.Logger
+	origins        map[string]bool
+	upgrader       websocket.Upgrader
+	internalToken  string
+	alertToken     string
+	commanderID    string
+	metrics        *telemetry.Metrics
+	redisPinger    RedisPinger
+	alertIngestion AlertIngestionOptions
+}
+
+type AlertIngestionOptions struct {
+	AsyncEnabled  bool
+	DefaultTenant string
+	DefaultRegion string
+	RawTopic      string
 }
 
 type RedisPinger interface{ Ping(context.Context) error }
 
-func New(store *storage.Store, authService *auth.Service, hub *realtime.Hub, presence *realtime.Presence, redisPinger RedisPinger, internalToken, alertToken, commanderID string, logger *slog.Logger, origins []string) *Server {
+func New(store *storage.Store, authService *auth.Service, hub *realtime.Hub, presence *realtime.Presence, redisPinger RedisPinger, internalToken, alertToken, commanderID string, logger *slog.Logger, origins []string, alertIngestion AlertIngestionOptions) *Server {
 	allowed := make(map[string]bool)
 	for _, origin := range origins {
 		allowed[origin] = true
 	}
-	s := &Server{store: store, auth: authService, hub: hub, presence: presence, redisPinger: redisPinger, internalToken: internalToken, alertToken: alertToken, commanderID: commanderID, logger: logger, origins: allowed, metrics: telemetry.NewMetrics()}
+	s := &Server{store: store, auth: authService, hub: hub, presence: presence, redisPinger: redisPinger, internalToken: internalToken, alertToken: alertToken, commanderID: commanderID, logger: logger, origins: allowed, metrics: telemetry.NewMetrics(), alertIngestion: alertIngestion}
 	s.upgrader = websocket.Upgrader{ReadBufferSize: 4096, WriteBufferSize: 4096, CheckOrigin: func(r *http.Request) bool { return len(allowed) == 0 || allowed[r.Header.Get("Origin")] }}
 	return s
 }
@@ -88,6 +96,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /internal/v1/trace-events", s.recordTraceEvent)
 	mux.HandleFunc("POST /internal/v1/model-calls", s.recordModelCall)
 	mux.HandleFunc("POST /internal/v1/alerts", s.ingestAlert)
+	mux.HandleFunc("POST /internal/v1/alert-events", s.ingestAlertEvent)
 	mux.HandleFunc("GET /ws", s.websocket)
 	return s.recover(s.requestID(s.logRequests(s.cors(mux))))
 }
@@ -230,6 +239,16 @@ func (s *Server) ingestAlert(w http.ResponseWriter, r *http.Request) {
 	if !decodeJSON(w, r, &input) {
 		return
 	}
+	if s.alertIngestion.AsyncEnabled {
+		envelope := domain.LegacyAlertEnvelope(input, s.alertIngestion.DefaultTenant, s.alertIngestion.DefaultRegion, time.Now())
+		receipt, err := s.store.AcceptAlertEvent(r.Context(), envelope, s.alertIngestion.RawTopic)
+		if err != nil {
+			writeError(w, err, "accept alert event")
+			return
+		}
+		writeJSON(w, http.StatusAccepted, map[string]any{"data": receipt})
+		return
+	}
 	result, err := s.store.IngestAlert(r.Context(), s.commanderID, input)
 	if err != nil {
 		writeError(w, err, "ingest alert")
@@ -243,6 +262,24 @@ func (s *Server) ingestAlert(w http.ResponseWriter, r *http.Request) {
 		status = http.StatusCreated
 	}
 	writeJSON(w, status, map[string]any{"data": result})
+}
+
+func (s *Server) ingestAlertEvent(w http.ResponseWriter, r *http.Request) {
+	if !validToken(r.Header.Get("X-RelayOps-Alert-Token"), s.alertToken) {
+		writeError(w, domain.ErrUnauthorized, "invalid alert webhook token")
+		return
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, domain.MaxAlertPayloadBytes)
+	var input domain.AlertEnvelopeV1
+	if !decodeJSON(w, r, &input) {
+		return
+	}
+	receipt, err := s.store.AcceptAlertEvent(r.Context(), input, s.alertIngestion.RawTopic)
+	if err != nil {
+		writeError(w, err, "accept alert event")
+		return
+	}
+	writeJSON(w, http.StatusAccepted, map[string]any{"data": receipt})
 }
 
 func (s *Server) startAgentRun(w http.ResponseWriter, r *http.Request) {

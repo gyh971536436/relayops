@@ -88,6 +88,16 @@ Agent 进展同时转换为 `agent.run.started / agent.step.completed / agent.ru
 
 首次创建返回 201；幂等重试返回 200。RESOLVED 只产生 `alert.resolution_candidate`，不直接修改 Incident 为 RESOLVED。
 
+### AlertEnvelopeV1 异步入口
+
+`POST /internal/v1/alert-events` 使用相同的 `X-RelayOps-Alert-Token`，请求契约见 `packages/contracts/alert-envelope-v1.schema.json`。接收事务只写不可变 `alert_events` 和 Raw Outbox，统一返回 `202 Accepted`：
+
+```json
+{"data":{"event_id":"uuid","status":"RECEIVED","created":true}}
+```
+
+相同 `tenant_id + source + source_event_id` 重试返回同一个 Event ID 且 `created=false`。后续由 Raw Normalizer 和 Normalized Projector Consumer 处理。设置 `ALERT_ASYNC_ENABLED=true` 可以让旧 `/internal/v1/alerts` 也走该异步链路；默认关闭以保持现有 API 响应兼容。
+
 ## Durable Agent Worker
 
 Core 在 AgentRun 事务中创建持久 AgentTask。Worker 使用 `X-RelayOps-Internal-Token` 调用：
