@@ -1,0 +1,51 @@
+{
+  "current_semantics": {
+    "agent_runs": {
+      "reason": "当前告警入口不会自动启动 AgentRun",
+      "status": "not_measured"
+    },
+    "deliveries": 230,
+    "duplicate_deliveries": 10,
+    "expected_alert_groups_after_phase2": 80,
+    "legacy_amplification_per_expected_group": 2.625,
+    "legacy_projected_incidents": 210,
+    "legacy_unique_fingerprints": 210,
+    "unique_alert_events": 220
+  },
+  "dataset": {
+    "events_path": "benchmarks/reports/fixtures/alert-storm-v1.jsonl",
+    "expectations_path": "benchmarks/reports/fixtures/alert-storm-v1.expected.json",
+    "scale": 10,
+    "seed": 20260814,
+    "sha256": "b15a8bcfdec8c6c771f78748cff0bcd674f98563f1a4e51d0f6937105fc54d02"
+  },
+  "environment": {
+    "platform": "macOS-26.5-x86_64-i386-64bit",
+    "python": "3.12.2"
+  },
+  "generated_at_unix": 1786678127,
+  "generation": {
+    "duration_seconds": 0.002966,
+    "events_per_second": 77553.15
+  },
+  "git": {
+    "commit": "0c5c76600e88ffcc69b0cd3619a98cde849565c6",
+    "worktree_dirty": true
+  },
+  "measurements": {
+    "consumer_lag": {
+      "reason": "阶段 1 才建立 alerts.raw/normalized consumer",
+      "status": "not_instrumented"
+    },
+    "database_pool": {
+      "reason": "offline 基线未启动 Core；live 模式由 /metrics 另行留档",
+      "status": "not_measured"
+    },
+    "websocket": {
+      "reason": "阶段 0 不修改实时链路",
+      "status": "not_measured"
+    }
+  },
+  "mode": "offline",
+  "schema_version": "storm-baseline/v1"
+}

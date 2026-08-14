@@ -1,4 +1,4 @@
-.PHONY: infra-up infra-down core execution-worker agent demo-order web test build smoke agent-baseline
+.PHONY: infra-up infra-down core execution-worker agent demo-order web test build smoke agent-baseline storm-fixtures storm-baseline storm-baseline-live test-storm
 
 infra-up:
 	docker compose up -d postgres redis redpanda
@@ -17,6 +17,18 @@ agent:
 
 agent-baseline:
 	cd services/agent && ../../.venv/bin/python -m evals.baseline
+
+storm-fixtures:
+	python3 -m benchmarks.storm.generator
+
+storm-baseline:
+	python3 -m benchmarks.storm.baseline --mode offline
+
+storm-baseline-live:
+	python3 -m benchmarks.storm.baseline --mode live
+
+test-storm:
+	python3 -m unittest benchmarks.storm.test_storm
 
 demo-order:
 	cd services/demo-order && go run .

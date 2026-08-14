@@ -1,0 +1,34 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://relayops.local/contracts/alert-envelope-v1.schema.json",
+  "title": "RelayOps AlertEnvelopeV1",
+  "description": "告警源适配后的不可变事件契约；阶段 1 再接入消息流。",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "event_id", "idempotency_key", "tenant_id", "source", "source_event_id",
+    "service", "environment", "region", "alert_class", "severity", "status",
+    "starts_at", "received_at", "labels", "annotations", "schema_version", "trace_id"
+  ],
+  "properties": {
+    "event_id": {"type": "string", "format": "uuid"},
+    "idempotency_key": {"type": "string", "minLength": 8, "maxLength": 512},
+    "tenant_id": {"type": "string", "minLength": 1, "maxLength": 100},
+    "source": {"type": "string", "minLength": 2, "maxLength": 100},
+    "source_event_id": {"type": "string", "minLength": 3, "maxLength": 300},
+    "service": {"type": "string", "minLength": 1, "maxLength": 100},
+    "environment": {"type": "string", "minLength": 1, "maxLength": 50},
+    "region": {"type": "string", "minLength": 1, "maxLength": 50},
+    "alert_class": {"type": "string", "minLength": 1, "maxLength": 100},
+    "severity": {"type": "string", "enum": ["SEV1", "SEV2", "SEV3", "SEV4"]},
+    "status": {"type": "string", "enum": ["FIRING", "RESOLVED"]},
+    "starts_at": {"type": "string", "format": "date-time"},
+    "ends_at": {"type": ["string", "null"], "format": "date-time"},
+    "received_at": {"type": "string", "format": "date-time"},
+    "labels": {"type": "object", "additionalProperties": {"type": ["string", "number", "boolean", "null"]}},
+    "annotations": {"type": "object", "additionalProperties": {"type": ["string", "number", "boolean", "null"]}},
+    "schema_version": {"const": "alert-envelope/v1"},
+    "trace_id": {"type": "string", "pattern": "^[0-9a-f]{32}$"},
+    "legacy_fingerprint": {"type": "string", "minLength": 3, "maxLength": 300}
+  }
+}
