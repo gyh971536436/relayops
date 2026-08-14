@@ -51,3 +51,6 @@ go run ./cmd/wsload -token "$TOKEN" -room "$ROOM_ID" -connections 1000 -duration
 
 记录连接成功数、失败数、CPU、内存和 Redis Presence。先从 100 连接阶梯增加，不把目标数字提前写成实测结果。
 
+## 5. 团队路由与双 Core 实时协作
+
+完整说明见 `docs/ALERT-STORM-PHASE5.md`。使用 `compose.cluster.yaml` 启动第二个 Core 后，验证同一 Room 的两个客户端能跨 `8080/8081` 收到相同事件；再验证断线 HTTP Cursor 补拉、重复去重、慢连接淘汰和 Participant RBAC。

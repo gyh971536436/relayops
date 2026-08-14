@@ -105,11 +105,16 @@ func (s *Store) DecideApproval(ctx context.Context, userID, approvalID string, i
 		return domain.Remediation{}, nil, err
 	}
 	defer tx.Rollback(ctx)
-	var roomID, userRole, riskLevel, incidentStatus string
-	err = tx.QueryRow(ctx, `SELECT r.id,u.system_role,tc.risk_level,i.status FROM approvals a JOIN tool_calls tc ON tc.id=a.tool_call_id JOIN incidents i ON i.id=tc.incident_id JOIN rooms r ON r.incident_id=tc.incident_id
-		JOIN room_members rm ON rm.room_id=r.id JOIN users u ON u.id=rm.user_id WHERE a.id=$1 AND rm.user_id=$2 FOR UPDATE OF a`, approvalID, userID).Scan(&roomID, &userRole, &riskLevel, &incidentStatus)
+	var roomID, userRole, participantRole, riskLevel, incidentStatus string
+	err = tx.QueryRow(ctx, `SELECT r.id,u.system_role,p.role,tc.risk_level,i.status FROM approvals a
+		JOIN tool_calls tc ON tc.id=a.tool_call_id JOIN incidents i ON i.id=tc.incident_id JOIN rooms r ON r.incident_id=tc.incident_id
+		JOIN incident_participants p ON p.incident_id=i.id AND p.user_id=$2 JOIN users u ON u.id=p.user_id
+		WHERE a.id=$1 FOR UPDATE OF a`, approvalID, userID).Scan(&roomID, &userRole, &participantRole, &riskLevel, &incidentStatus)
 	if err != nil {
 		return domain.Remediation{}, nil, translate(err)
+	}
+	if participantRole != "COMMANDER" && participantRole != "RESPONDER" {
+		return domain.Remediation{}, nil, domain.ErrForbidden
 	}
 	if decision == "APPROVED" && riskLevel == "L3" && userRole != "APPROVER" && userRole != "ADMIN" {
 		return domain.Remediation{}, nil, domain.ErrForbidden

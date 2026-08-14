@@ -246,7 +246,7 @@ func (s *Store) FlushReadyAlertGroups(ctx context.Context, commanderID string, r
 	for _, group := range groups {
 		input := domain.AlertInput{Source: "correlation", Fingerprint: group.ID, Status: "FIRING", Title: group.Title,
 			Severity: group.Severity, ServiceName: group.Service, Environment: group.Environment}
-		incident, createdEvents, createErr := createAlertIncidentTx(ctx, tx, commanderID, input)
+		incident, createdEvents, createErr := createAlertIncidentTx(ctx, tx, commanderID, group.TenantID, input)
 		if createErr != nil {
 			return nil, createErr
 		}

@@ -64,6 +64,10 @@ func main() {
 		logger.Error("seed demo user", "error", err)
 		os.Exit(1)
 	}
+	if err = store.EnsureDemoCollaboration(ctx, cfg.DemoUserEmail); err != nil {
+		logger.Error("seed demo collaboration", "error", err)
+		os.Exit(1)
+	}
 	demoUser, err := store.FindUserByEmail(ctx, cfg.DemoUserEmail)
 	if err == nil {
 		_ = store.EnsureDemoIncident(ctx, demoUser.ID)
@@ -84,9 +88,11 @@ func main() {
 	bridgeCtx, bridgeCancel := context.WithCancel(context.Background())
 	defer bridgeCancel()
 	go realtimeBridge.Run(bridgeCtx)
+	// 升级扫描器可多实例运行；数据库 SKIP LOCKED 保证同一条策略只被一个实例应用。
+	go runEscalationLoop(bridgeCtx, store, hub, logger)
 	api := httpapi.New(store, authService, hub, realtime.NewPresence(redisClient, 45*time.Second), redisHealthChecker{client: redisClient}, cfg.AgentInternalToken, cfg.AlertWebhookToken, demoUser.ID, logger, cfg.CORSOrigins, httpapi.AlertIngestionOptions{
 		AsyncEnabled: cfg.AlertAsyncEnabled, DefaultTenant: cfg.AlertDefaultTenant,
-		DefaultRegion: cfg.AlertDefaultRegion, RawTopic: cfg.AlertRawTopic,
+		DefaultRegion: cfg.AlertDefaultRegion, RawTopic: cfg.AlertRawTopic, InstanceID: cfg.InstanceID,
 	})
 	server := &http.Server{Addr: cfg.HTTPAddr, Handler: api.Handler(), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 15 * time.Second, IdleTimeout: 60 * time.Second}
 	go func() {
@@ -102,6 +108,26 @@ func main() {
 	shutdownCtx, shutdownCancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer shutdownCancel()
 	_ = server.Shutdown(shutdownCtx)
+}
+
+func runEscalationLoop(ctx context.Context, store *storage.Store, hub *realtime.Hub, logger *slog.Logger) {
+	ticker := time.NewTicker(10 * time.Second)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			events, err := store.ProcessDueEscalations(ctx, 20)
+			if err != nil {
+				logger.Error("process incident escalations", "error", err)
+				continue
+			}
+			for _, event := range events {
+				hub.Publish(event)
+			}
+		}
+	}
 }
 
 // healthcheck 是容器探针：只有 HTTP readiness 确认必需存储依赖可达时，Core 才算就绪。

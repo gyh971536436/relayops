@@ -4,6 +4,7 @@ package storage
 import (
 	"context"
 	"encoding/json"
+	"strings"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/relayops/relayops/services/core/internal/domain"
@@ -22,7 +23,7 @@ func scanAlert(row pgx.Row) (domain.Alert, error) {
 	return alert, err
 }
 
-func createAlertIncidentTx(ctx context.Context, tx pgx.Tx, commanderID string, input domain.AlertInput) (domain.Incident, []domain.RoomEvent, error) {
+func createAlertIncidentTx(ctx context.Context, tx pgx.Tx, commanderID, tenantID string, input domain.AlertInput) (domain.Incident, []domain.RoomEvent, error) {
 	fingerprint := input.Source + ":" + input.Fingerprint
 	var incident domain.Incident
 	err := tx.QueryRow(ctx, `INSERT INTO incidents(title,severity,service_name,environment,alert_fingerprint,commander_id)
@@ -40,7 +41,8 @@ func createAlertIncidentTx(ctx context.Context, tx pgx.Tx, commanderID string, i
 		Scan(&incident.RoomID, &incident.LastSeq); err != nil {
 		return domain.Incident{}, nil, err
 	}
-	if _, err = tx.Exec(ctx, `INSERT INTO room_members(room_id,user_id,role) VALUES($1,$2,'COMMANDER')`, incident.RoomID, commanderID); err != nil {
+	routed, err := assignIncidentTx(ctx, tx, tenantID, incident, commanderID)
+	if err != nil {
 		return domain.Incident{}, nil, err
 	}
 	payload, _ := json.Marshal(map[string]any{
@@ -52,14 +54,19 @@ func createAlertIncidentTx(ctx context.Context, tx pgx.Tx, commanderID string, i
 		return domain.Incident{}, nil, err
 	}
 	incident.LastSeq = event.RoomSeq
-	return incident, []domain.RoomEvent{event}, nil
+	return incident, []domain.RoomEvent{routed, event}, nil
 }
 
 // IngestAlert 原子持久化告警和房间时间线。重复 FIRING 投递只更新 last_seen_at，
 // 不会创建重复 Incident 或事件。
 func (s *Store) IngestAlert(ctx context.Context, commanderID string, raw domain.AlertInput) (domain.AlertIngestResult, error) {
+	return s.IngestAlertForTenant(ctx, commanderID, "default", raw)
+}
+
+// IngestAlertForTenant 让同步入口也按配置租户参与团队路由；旧调用保留 default 兼容语义。
+func (s *Store) IngestAlertForTenant(ctx context.Context, commanderID, tenantID string, raw domain.AlertInput) (domain.AlertIngestResult, error) {
 	input := domain.NormalizeAlertInput(raw)
-	if commanderID == "" || domain.ValidateAlertInput(input) != nil {
+	if commanderID == "" || strings.TrimSpace(tenantID) == "" || domain.ValidateAlertInput(input) != nil {
 		return domain.AlertIngestResult{}, domain.ErrInvalid
 	}
 	labels, err := json.Marshal(input.Labels)
@@ -80,7 +87,7 @@ func (s *Store) IngestAlert(ctx context.Context, commanderID string, raw domain.
 		return domain.AlertIngestResult{}, err
 	}
 	defer tx.Rollback(ctx)
-	result, err := ingestAlertTx(ctx, tx, commanderID, input, labels, annotations, rawPayload)
+	result, err := ingestAlertTx(ctx, tx, commanderID, tenantID, input, labels, annotations, rawPayload)
 	if err != nil {
 		return domain.AlertIngestResult{}, err
 	}
@@ -91,7 +98,7 @@ func (s *Store) IngestAlert(ctx context.Context, commanderID string, raw domain.
 }
 
 // ingestAlertTx 让同步 HTTP 入口和异步 Normalized Consumer 共享完全相同的事务语义。
-func ingestAlertTx(ctx context.Context, tx pgx.Tx, commanderID string, input domain.AlertInput, labels, annotations, rawPayload []byte) (domain.AlertIngestResult, error) {
+func ingestAlertTx(ctx context.Context, tx pgx.Tx, commanderID, tenantID string, input domain.AlertInput, labels, annotations, rawPayload []byte) (domain.AlertIngestResult, error) {
 	var existingID, existingStatus, existingIncidentID, incidentStatus, roomID string
 	err := tx.QueryRow(ctx, `SELECT a.id,a.status,a.incident_id,i.status,r.id FROM alerts a
 		JOIN incidents i ON i.id=a.incident_id JOIN rooms r ON r.incident_id=i.id
@@ -109,7 +116,7 @@ func ingestAlertTx(ctx context.Context, tx pgx.Tx, commanderID string, input dom
 	var incident domain.Incident
 	events := make([]domain.RoomEvent, 0, 2)
 	if createdIncident {
-		incident, events, err = createAlertIncidentTx(ctx, tx, commanderID, input)
+		incident, events, err = createAlertIncidentTx(ctx, tx, commanderID, tenantID, input)
 		if err != nil {
 			return domain.AlertIngestResult{}, err
 		}

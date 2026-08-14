@@ -1,6 +1,10 @@
 package httpapi
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/relayops/relayops/services/core/internal/domain"
+)
 
 func TestValidToken(t *testing.T) {
 	tests := []struct {
@@ -47,5 +51,18 @@ func TestRBACRoles(t *testing.T) {
 		if !canRespond(role) {
 			t.Fatalf("%s should respond", role)
 		}
+	}
+}
+
+func TestSocketDeliveryKeepsOutOfOrderEventsAndDropsDuplicates(t *testing.T) {
+	delivery := newSocketDelivery(10, 2)
+	if delivery.Accept(domain.RoomEvent{ID: "old", RoomSeq: 10}) {
+		t.Fatal("连接前的历史事件应由 HTTP 补拉处理")
+	}
+	if !delivery.Accept(domain.RoomEvent{ID: "event-12", RoomSeq: 12}) || !delivery.Accept(domain.RoomEvent{ID: "event-11", RoomSeq: 11}) {
+		t.Fatal("跨实例乱序的新事件都应交给客户端排序")
+	}
+	if delivery.Accept(domain.RoomEvent{ID: "event-12", RoomSeq: 12}) {
+		t.Fatal("近期重复事件不应重复写入 WebSocket")
 	}
 }

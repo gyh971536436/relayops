@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"log/slog"
+	"time"
 
 	"github.com/redis/go-redis/v9"
 	"github.com/relayops/relayops/services/core/internal/domain"
@@ -37,21 +38,37 @@ func (b *RedisBroadcaster) Publish(ctx context.Context, event domain.RoomEvent) 
 }
 
 func (b *RedisBroadcaster) Run(ctx context.Context) {
+	backoff := 100 * time.Millisecond
+	for ctx.Err() == nil {
+		err := b.consume(ctx)
+		if ctx.Err() != nil {
+			return
+		}
+		b.logger.Warn("realtime redis subscription interrupted; retrying", "error", err, "backoff", backoff)
+		timer := time.NewTimer(backoff)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return
+		case <-timer.C:
+		}
+		backoff *= 2
+		if backoff > 5*time.Second {
+			backoff = 5 * time.Second
+		}
+	}
+}
+
+func (b *RedisBroadcaster) consume(ctx context.Context) error {
 	subscription := b.client.Subscribe(ctx, b.channel)
 	defer subscription.Close()
 	if _, err := subscription.Receive(ctx); err != nil {
-		if ctx.Err() == nil {
-			b.logger.Error("subscribe realtime redis channel", "error", err)
-		}
-		return
+		return err
 	}
 	for {
 		message, err := subscription.ReceiveMessage(ctx)
 		if err != nil {
-			if ctx.Err() == nil {
-				b.logger.Error("receive realtime redis event", "error", err)
-			}
-			return
+			return err
 		}
 		var envelope redisEnvelope
 		if json.Unmarshal([]byte(message.Payload), &envelope) != nil || envelope.Origin == b.origin || envelope.Event.ID == "" {

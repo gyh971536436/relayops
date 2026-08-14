@@ -47,6 +47,7 @@ type AlertIngestionOptions struct {
 	DefaultTenant string
 	DefaultRegion string
 	RawTopic      string
+	InstanceID    string
 }
 
 type RedisPinger interface{ Ping(context.Context) error }
@@ -75,6 +76,10 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("PATCH /api/v1/incidents/{incidentID}/status", s.requireAuth(http.HandlerFunc(s.transitionIncident)))
 	mux.Handle("GET /api/v1/incidents/{incidentID}/events", s.requireAuth(http.HandlerFunc(s.listEvents)))
 	mux.Handle("GET /api/v1/incidents/{incidentID}/alert-groups", s.requireAuth(http.HandlerFunc(s.listIncidentAlertGroups)))
+	mux.Handle("GET /api/v1/incidents/{incidentID}/collaboration", s.requireAuth(http.HandlerFunc(s.getIncidentCollaboration)))
+	mux.Handle("POST /api/v1/incidents/{incidentID}/participants", s.requireAuth(http.HandlerFunc(s.addIncidentParticipant)))
+	mux.Handle("PATCH /api/v1/incidents/{incidentID}/participants/{userID}", s.requireAuth(http.HandlerFunc(s.updateIncidentParticipant)))
+	mux.Handle("DELETE /api/v1/incidents/{incidentID}/participants/{userID}", s.requireAuth(http.HandlerFunc(s.removeIncidentParticipant)))
 	mux.Handle("POST /api/v1/incidents/{incidentID}/messages", s.requireAuth(http.HandlerFunc(s.postMessage)))
 	mux.Handle("POST /api/v1/incidents/{incidentID}/agent-runs", s.requireAuth(http.HandlerFunc(s.startAgentRun)))
 	mux.Handle("GET /api/v1/incidents/{incidentID}/agent-runs/latest", s.requireAuth(http.HandlerFunc(s.getLatestAgentRun)))
@@ -122,6 +127,53 @@ func (s *Server) listIncidentAlertGroups(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"data": items})
+}
+
+func (s *Server) getIncidentCollaboration(w http.ResponseWriter, r *http.Request) {
+	value, err := s.store.GetIncidentCollaboration(r.Context(), currentUser(r).ID, r.PathValue("incidentID"))
+	if err != nil {
+		writeError(w, err, "collaboration not found")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"data": value})
+}
+
+func (s *Server) addIncidentParticipant(w http.ResponseWriter, r *http.Request) {
+	var input domain.ParticipantInput
+	if !decodeJSON(w, r, &input) {
+		return
+	}
+	participant, event, err := s.store.AddParticipant(r.Context(), currentUser(r), r.PathValue("incidentID"), input)
+	if err != nil {
+		writeError(w, err, "participant change rejected")
+		return
+	}
+	s.hub.Publish(event)
+	writeJSON(w, http.StatusCreated, map[string]any{"data": participant})
+}
+
+func (s *Server) updateIncidentParticipant(w http.ResponseWriter, r *http.Request) {
+	var input domain.ParticipantRoleInput
+	if !decodeJSON(w, r, &input) {
+		return
+	}
+	participant, event, err := s.store.UpdateParticipantRole(r.Context(), currentUser(r), r.PathValue("incidentID"), r.PathValue("userID"), input.Role)
+	if err != nil {
+		writeError(w, err, "participant role change rejected")
+		return
+	}
+	s.hub.Publish(event)
+	writeJSON(w, http.StatusOK, map[string]any{"data": participant})
+}
+
+func (s *Server) removeIncidentParticipant(w http.ResponseWriter, r *http.Request) {
+	event, err := s.store.RemoveParticipant(r.Context(), currentUser(r), r.PathValue("incidentID"), r.PathValue("userID"))
+	if err != nil {
+		writeError(w, err, "participant removal rejected")
+		return
+	}
+	s.hub.Publish(event)
+	w.WriteHeader(http.StatusNoContent)
 }
 func (s *Server) createArtifactRelease(w http.ResponseWriter, r *http.Request) {
 	user := currentUser(r)
@@ -259,7 +311,7 @@ func (s *Server) ingestAlert(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusAccepted, map[string]any{"data": receipt})
 		return
 	}
-	result, err := s.store.IngestAlert(r.Context(), s.commanderID, input)
+	result, err := s.store.IngestAlertForTenant(r.Context(), s.commanderID, s.alertIngestion.DefaultTenant, input)
 	if err != nil {
 		writeError(w, err, "ingest alert")
 		return
@@ -633,12 +685,14 @@ func (s *Server) createIncident(w http.ResponseWriter, r *http.Request) {
 	if !decodeJSON(w, r, &in) {
 		return
 	}
-	item, event, err := s.store.CreateIncident(r.Context(), currentUser(r).ID, in)
+	item, events, err := s.store.CreateIncident(r.Context(), currentUser(r).ID, in)
 	if err != nil {
 		writeError(w, err, "create incident")
 		return
 	}
-	s.hub.Publish(event)
+	for _, event := range events {
+		s.hub.Publish(event)
+	}
 	writeJSON(w, http.StatusCreated, map[string]any{"data": item})
 }
 func (s *Server) transitionIncident(w http.ResponseWriter, r *http.Request) {
@@ -669,12 +723,19 @@ func (s *Server) listEvents(w http.ResponseWriter, r *http.Request) {
 	}
 	after, _ := strconv.ParseInt(r.URL.Query().Get("after_seq"), 10, 64)
 	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
+	if limit < 1 || limit > 100 {
+		limit = 100
+	}
 	events, err := s.store.ListEvents(r.Context(), currentUser(r).ID, incident.RoomID, after, limit)
 	if err != nil {
 		writeError(w, err, "list events")
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"data": events})
+	next := after
+	if len(events) > 0 {
+		next = events[len(events)-1].RoomSeq
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"data": events, "page": map[string]any{"after_seq": after, "next_after_seq": next, "has_more": len(events) == limit}})
 }
 func (s *Server) postMessage(w http.ResponseWriter, r *http.Request) {
 	if !canRespond(currentUser(r).SystemRole) {
@@ -724,26 +785,12 @@ func (s *Server) websocket(w http.ResponseWriter, r *http.Request) {
 	after, _ := strconv.ParseInt(r.URL.Query().Get("after_seq"), 10, 64)
 	sub := s.hub.Subscribe(roomID)
 	defer s.hub.Unsubscribe(sub)
-	initial := make([]domain.RoomEvent, 0)
-	cursor := after
-	for len(initial) < 1000 {
-		batch, listErr := s.store.ListEvents(r.Context(), user.ID, roomID, cursor, 100)
-		if listErr != nil {
-			writeError(w, listErr, "load backlog")
-			return
-		}
-		initial = append(initial, batch...)
-		if len(batch) < 100 {
-			break
-		}
-		cursor = batch[len(batch)-1].RoomSeq
-	}
 	conn, err := s.upgrader.Upgrade(w, r, nil)
 	if err != nil {
 		return
 	}
 	defer conn.Close()
-	_ = s.presence.Put(r.Context(), realtime.PresenceRecord{UserID: user.ID, ConnectionID: sub.ID, GatewayID: "core-1", Epoch: time.Now().UnixNano()})
+	_ = s.presence.Put(r.Context(), realtime.PresenceRecord{UserID: user.ID, ConnectionID: sub.ID, GatewayID: s.alertIngestion.InstanceID, Epoch: time.Now().UnixNano()})
 	defer s.presence.Remove(context.Background(), user.ID, sub.ID)
 	conn.SetReadLimit(8 << 10)
 	_ = conn.SetReadDeadline(time.Now().Add(60 * time.Second))
@@ -752,22 +799,35 @@ func (s *Server) websocket(w http.ResponseWriter, r *http.Request) {
 		return s.presence.Renew(context.Background(), user.ID, sub.ID)
 	})
 	writeDone := make(chan struct{})
-	go s.writeSocket(conn, sub, initial, after, writeDone)
-	for {
-		if _, _, err = conn.ReadMessage(); err != nil {
-			break
+	go s.writeSocket(conn, sub, after, writeDone)
+	readDone := make(chan struct{})
+	go func() {
+		defer close(readDone)
+		for {
+			if _, _, readErr := conn.ReadMessage(); readErr != nil {
+				return
+			}
 		}
+	}()
+	select {
+	case <-readDone:
+		sub.Close()
+		<-writeDone
+	case <-writeDone:
+		// 队列满或写超时后主动关闭网络连接，使读协程立即退出，而不是等 60 秒读超时。
+		_ = conn.WriteControl(websocket.CloseMessage, websocket.FormatCloseMessage(websocket.ClosePolicyViolation, "slow consumer; reconnect with cursor"), time.Now().Add(time.Second))
+		_ = conn.Close()
+		<-readDone
 	}
-	sub.Close()
-	<-writeDone
 }
 
-func (s *Server) writeSocket(conn *websocket.Conn, sub *realtime.Subscription, initial []domain.RoomEvent, last int64, done chan<- struct{}) {
+func (s *Server) writeSocket(conn *websocket.Conn, sub *realtime.Subscription, last int64, done chan<- struct{}) {
 	defer close(done)
 	ticker := time.NewTicker(20 * time.Second)
 	defer ticker.Stop()
+	delivery := newSocketDelivery(last, 512)
 	send := func(e domain.RoomEvent) error {
-		if e.RoomSeq <= last {
+		if !delivery.Accept(e) {
 			return nil
 		}
 		if err := conn.SetWriteDeadline(time.Now().Add(5 * time.Second)); err != nil {
@@ -776,13 +836,7 @@ func (s *Server) writeSocket(conn *websocket.Conn, sub *realtime.Subscription, i
 		if err := conn.WriteJSON(e); err != nil {
 			return err
 		}
-		last = e.RoomSeq
 		return nil
-	}
-	for _, e := range initial {
-		if send(e) != nil {
-			return
-		}
 	}
 	for {
 		select {
@@ -799,6 +853,38 @@ func (s *Server) writeSocket(conn *websocket.Conn, sub *realtime.Subscription, i
 			return
 		}
 	}
+}
+
+// socketDelivery 只过滤连接建立前的历史和近期重复 ID，不按“最后最大序号”丢弃事件。
+// 多实例发布可能短暂乱序；seq=12 先于 seq=11 到达时，两条都必须交给前端排序。
+type socketDelivery struct {
+	floor int64
+	limit int
+	seen  map[string]struct{}
+	order []string
+}
+
+func newSocketDelivery(floor int64, limit int) *socketDelivery {
+	return &socketDelivery{floor: floor, limit: limit, seen: make(map[string]struct{}), order: make([]string, 0, limit)}
+}
+
+func (d *socketDelivery) Accept(event domain.RoomEvent) bool {
+	if event.RoomSeq <= d.floor {
+		return false
+	}
+	if event.ID == "" {
+		return true
+	}
+	if _, exists := d.seen[event.ID]; exists {
+		return false
+	}
+	d.seen[event.ID] = struct{}{}
+	d.order = append(d.order, event.ID)
+	if len(d.order) > d.limit {
+		delete(d.seen, d.order[0])
+		d.order = d.order[1:]
+	}
+	return true
 }
 
 func (s *Server) requireAuth(next http.Handler) http.Handler {

@@ -1,0 +1,12 @@
+name: relayops-cluster
+
+# 在默认 compose.yaml 之上再启动一个 Core，用于验证 Redis 跨实例广播。
+services:
+  core-2:
+    extends:
+      file: compose.yaml
+      service: core
+    environment:
+      INSTANCE_ID: core-2
+    ports: !override
+      - "8081:8080"

@@ -31,7 +31,24 @@
 }
 ```
 
-客户端按 `event_id` 去重、按 `room_seq` 排序。发现序号缺口时调用事件列表 API 补拉，不把 WebSocket 当作可靠存储。
+客户端按 `event_id` 去重、按 `room_seq` 排序。重连 Cursor 只能表示从序号 1 开始连续收到的最高水位，不能直接采用乱序事件中的最大 `room_seq`；发现缺口时调用事件列表 API 补拉，不把 WebSocket 当作可靠存储。
+
+事件补拉使用 `GET /api/v1/incidents/{incidentID}/events?after_seq={cursor}&limit=100`，响应除 `data` 外还包含：
+
+```json
+{"page":{"after_seq":10,"next_after_seq":42,"has_more":false}}
+```
+
+连接顺序是“先订阅 WebSocket，再从连接前 Cursor 走 HTTP Replay”。Hub 只推新事件，历史页不会占用连接的有界实时队列。
+
+## 团队归属与参与者
+
+- `GET /api/v1/incidents/{incidentID}/collaboration`：返回固化的 Owner Team、路由原因与参与者。
+- `POST /api/v1/incidents/{incidentID}/participants`：邀请 `user_id` 并指定角色。
+- `PATCH /api/v1/incidents/{incidentID}/participants/{userID}`：修改角色。
+- `DELETE /api/v1/incidents/{incidentID}/participants/{userID}`：移除参与者。
+
+Incident 角色为 `COMMANDER / RESPONDER / OBSERVER`。修改操作只能由后端判定的 Admin 或本 Incident Commander 执行，且不能移除最后一名 Commander。审批要求 Incident `COMMANDER/RESPONDER` 身份，高风险审批再叠加系统 `APPROVER/ADMIN` 身份。新增审计事件：`incident.routed / incident.participant_added / incident.participant_role_changed / incident.participant_removed / incident.escalated`。
 
 ## Agent Run
 

@@ -34,6 +34,16 @@ type Remediation = {
   tool_call: { tool_call_id: string; tool_name: string; arguments: Record<string, unknown>; risk_level: string; status: string; result?: Record<string, unknown> };
   approval: { approval_id: string; status: string; expires_at: string; version: number; reason?: string };
 };
+type IncidentCollaboration = {
+  assignment: { incident_id: string; tenant_id: string; owner_team_id: string; team_slug: string; team_name: string; routing_reason: Record<string, unknown> };
+  participants: Array<{ user_id: string; email: string; display_name: string; role: "COMMANDER" | "RESPONDER" | "OBSERVER"; source: string }>;
+  agents: Array<{ agent_key: string; display_name: string; role: "INVESTIGATOR" | "VERIFIER" }>;
+};
+type AlertGroupDetail = {
+  group: { id: string; group_key: string; state: string; alert_count: number; service: string; alert_class: string; severity: string };
+  members: Array<{ alert_event_id: string }>;
+  decisions: Array<{ decision_type: string; reason: string; confidence: number }>;
+};
 
 const statusLabel: Record<string, string> = {
   TRIGGERED: "Triggered", INVESTIGATING: "Investigating", MITIGATING: "Mitigating",
@@ -53,10 +63,13 @@ export function RelayOpsApp() {
   const [traceEvents, setTraceEvents] = useState<TraceEvent[]>([]);
   const [agentBusy, setAgentBusy] = useState(false);
   const [remediation, setRemediation] = useState<Remediation | null>(null);
+  const [collaboration, setCollaboration] = useState<IncidentCollaboration | null>(null);
+  const [alertGroups, setAlertGroups] = useState<AlertGroupDetail[]>([]);
   const [approvalBusy, setApprovalBusy] = useState(false);
   const socketRef = useRef<WebSocket | null>(null);
   const reconnectRef = useRef<number | null>(null);
   const refreshRef = useRef<Promise<Tokens> | null>(null);
+  const cursorRef = useRef<Record<string, number>>({});
 
   useEffect(() => {
     const raw = localStorage.getItem("relayops.tokens");
@@ -121,9 +134,40 @@ export function RelayOpsApp() {
     setEvents((current) => {
       const byID = new Map(current.map((event) => [event.event_id, event]));
       for (const event of incoming) byID.set(event.event_id, event);
-      return [...byID.values()].sort((a, b) => a.room_seq - b.room_seq);
+      const merged = [...byID.values()].sort((a, b) => a.room_seq - b.room_seq);
+      // Cursor 表示“从 1 开始连续收到的最高序号”，不是见过的最大序号。
+      // Pub/Sub 可能先到 12 后到 11；若直接记 12，重连 after_seq=12 会永久跳过 11。
+      const sequences = new Map<string, Set<number>>();
+      for (const event of merged) {
+        if (!sequences.has(event.room_id)) sequences.set(event.room_id, new Set());
+        sequences.get(event.room_id)?.add(event.room_seq);
+      }
+      for (const [roomID, seen] of sequences) {
+        let contiguous = cursorRef.current[roomID] ?? 0;
+        while (seen.has(contiguous + 1)) contiguous += 1;
+        cursorRef.current[roomID] = contiguous;
+      }
+      return merged;
     });
   }, []);
+
+  const loadCollaboration = useCallback(async () => {
+    if (!tokens || !selected) return;
+    try {
+      const [room, groups] = await Promise.all([
+        api<IncidentCollaboration>(`/api/v1/incidents/${selected.id}/collaboration`),
+        api<AlertGroupDetail[]>(`/api/v1/incidents/${selected.id}/alert-groups`),
+      ]);
+      setCollaboration(room);
+      setAlertGroups(groups);
+    } catch (e) { setError(messageOf(e)); }
+  }, [api, selected, tokens]);
+
+  useEffect(() => {
+    setCollaboration(null);
+    setAlertGroups([]);
+    void loadCollaboration();
+  }, [loadCollaboration]);
 
   const loadAgent = useCallback(async () => {
     if (!tokens || !selected) return;
@@ -158,23 +202,31 @@ export function RelayOpsApp() {
     const connect = async () => {
       setSocketState("connecting");
       try {
-        const history: RoomEvent[] = [];
-        let cursor = 0;
-        for (;;) {
-          const batch = await api<RoomEvent[]>(`/api/v1/incidents/${selected.id}/events?after_seq=${cursor}&limit=100`);
-          history.push(...batch);
-          if (batch.length < 100) break;
-          cursor = batch[batch.length - 1].room_seq;
-        }
-        if (cancelled) return;
-        mergeEvents(history);
-        const lastSeq = history.at(-1)?.room_seq ?? 0;
+        const lastSeq = cursorRef.current[selected.room_id] ?? 0;
         const url = `${WS_BASE}/ws?token=${encodeURIComponent(tokens.access_token)}&room_id=${selected.room_id}&after_seq=${lastSeq}`;
         const socket = new WebSocket(url);
         socketRef.current = socket;
-        socket.onopen = () => { attempt = 0; setSocketState("live"); };
+        socket.onopen = () => {
+          attempt = 0;
+          setSocketState("live");
+          // 先建立实时订阅，再从连接前 Cursor 走 HTTP 分页补拉；两路按 event_id 去重，因此没有竞态缺口。
+          void (async () => {
+            let cursor = lastSeq;
+            for (;;) {
+              const batch = await api<RoomEvent[]>(`/api/v1/incidents/${selected.id}/events?after_seq=${cursor}&limit=100`);
+              if (cancelled) return;
+              mergeEvents(batch);
+              if (batch.length < 100) break;
+              cursor = batch[batch.length - 1].room_seq;
+            }
+          })().catch((e) => setError(messageOf(e)));
+        };
         socket.onmessage = (message) => {
-          try { mergeEvents([JSON.parse(message.data) as RoomEvent]); } catch { /* 忽略格式错误的服务端事件 */ }
+          try {
+            const event = JSON.parse(message.data) as RoomEvent;
+            mergeEvents([event]);
+            if (event.event_type.startsWith("incident.participant_") || event.event_type === "incident.escalated") void loadCollaboration();
+          } catch { /* 忽略格式错误的服务端事件 */ }
         };
         socket.onclose = () => {
           if (cancelled) return;
@@ -190,7 +242,7 @@ export function RelayOpsApp() {
       socketRef.current?.close();
       if (reconnectRef.current) window.clearTimeout(reconnectRef.current);
     };
-  }, [api, mergeEvents, selected, tokens]);
+  }, [api, loadCollaboration, mergeEvents, selected, tokens]);
 
   const login = async (email: string, password: string) => {
     const response = await fetch(`${API_BASE}/api/v1/auth/login`, {
@@ -283,6 +335,8 @@ export function RelayOpsApp() {
 
             <aside className="context-panel">
               <section className="context-card summary-card"><p className="eyebrow">CURRENT STATE</p><div className="state-row"><strong>{statusLabel[selected.status]}</strong><span>v{selected.version}</span></div><p>Room sequence <b>{Math.max(selected.last_seq, visibleEvents.at(-1)?.room_seq ?? 0)}</b></p></section>
+              <CollaborationPanel collaboration={collaboration} />
+              <AlertGroupsPanel groups={alertGroups} />
               <AgentPanel run={agentRun} steps={agentSteps} />
               <TracePanel events={traceEvents} />
               <RemediationPanel remediation={remediation} busy={approvalBusy} onDecision={decideApproval} />
@@ -311,7 +365,7 @@ function EventItem({ event }: { event: RoomEvent }) {
   const content = typeof payload?.content === "string" ? payload.content : null;
   return <article className={`event-item ${isMessage ? "message" : "system"}`}><div className="event-marker">{isMessage ? initials(event.actor_name ?? "U") : event.event_type.includes("status") ? "↗" : "◆"}</div><div className="event-body"><div className="event-meta"><strong>{isMessage ? event.actor_name ?? "Operator" : eventTitle(event)}</strong><span>#{event.room_seq}</span><time>{formatTime(event.created_at)}</time></div>{content ? <p>{content}</p> : <EventPayload event={event} payload={payload} />}</div></article>;
 }
-function EventPayload({ event, payload }: { event: RoomEvent; payload: Record<string, unknown> }) { if (event.event_type === "incident.created") return <p>Incident opened for <b>{String(payload.service_name)}</b> in <b>{String(payload.environment)}</b>.</p>; if (event.event_type === "incident.status_changed") return <p>Status moved from <b>{String(payload.from)}</b> to <b>{String(payload.to)}</b>.</p>; if (event.event_type === "agent.run.started") return <p>Coordinator started parallel investigation with Metrics, Logs, Deploy and Runbook agents.</p>; if (["agent.step.completed", "agent.run.completed", "agent.verification.completed"].includes(event.event_type)) return <p><b>{String(payload.agent_name)}</b>: {String(payload.summary)}</p>; if (event.event_type === "tool.call.proposed") return <p>Remediation Agent proposed <b>{String(payload.tool_name)}</b> ({String(payload.risk_level)}). Execution is blocked pending approval.</p>; if (event.event_type === "approval.requested") return <p>Human approval requested before the proposed side effect.</p>; if (event.event_type === "approval.decided") return <p>Operator decision: <b>{String(payload.decision)}</b>.</p>; if (event.event_type === "execution.requested") return <p>Execution task was durably queued; the approval request no longer waits for the rollback.</p>; if (event.event_type === "execution.retry_scheduled") return <p>Execution could not be confirmed. A safe idempotent retry was scheduled.</p>; if (event.event_type === "execution.unknown") return <p>Execution outcome is unknown. Reconciliation is checking the target service before retrying.</p>; if (["execution.completed", "tool.call.completed"].includes(event.event_type)) return <p>Executor completed the registered tool with status <b>{String(payload.status)}</b>.</p>; if (["execution.failed", "execution.dead"].includes(event.event_type)) return <p>Execution stopped with status <b>{String(payload.status)}</b>: {String(payload.reason ?? "retry budget exhausted")}</p>; if (event.event_type === "agent.run.failed") return <p>Agent run failed: {String(payload.error)}</p>; return <pre>{JSON.stringify(payload, null, 2)}</pre>; }
+function EventPayload({ event, payload }: { event: RoomEvent; payload: Record<string, unknown> }) { if (event.event_type === "incident.created") return <p>Incident opened for <b>{String(payload.service_name)}</b> in <b>{String(payload.environment)}</b>.</p>; if (event.event_type === "incident.routed") return <p>Ownership routed to <b>{String(payload.team_name)}</b> using the most specific matching rule.</p>; if (event.event_type.startsWith("incident.participant_")) return <p>Incident participant updated: <b>{String(payload.user_id)}</b> {payload.role ? `as ${String(payload.role)}` : "removed"}.</p>; if (event.event_type === "incident.escalated") return <p>Escalation policy applied: <b>{String(payload.action)}</b>.</p>; if (event.event_type === "incident.status_changed") return <p>Status moved from <b>{String(payload.from)}</b> to <b>{String(payload.to)}</b>.</p>; if (event.event_type === "agent.run.started") return <p>Coordinator started parallel investigation with Metrics, Logs, Deploy and Runbook agents.</p>; if (["agent.step.completed", "agent.run.completed", "agent.verification.completed"].includes(event.event_type)) return <p><b>{String(payload.agent_name)}</b>: {String(payload.summary)}</p>; if (event.event_type === "tool.call.proposed") return <p>Remediation Agent proposed <b>{String(payload.tool_name)}</b> ({String(payload.risk_level)}). Execution is blocked pending approval.</p>; if (event.event_type === "approval.requested") return <p>Human approval requested before the proposed side effect.</p>; if (event.event_type === "approval.decided") return <p>Operator decision: <b>{String(payload.decision)}</b>.</p>; if (event.event_type === "execution.requested") return <p>Execution task was durably queued; the approval request no longer waits for the rollback.</p>; if (event.event_type === "execution.retry_scheduled") return <p>Execution could not be confirmed. A safe idempotent retry was scheduled.</p>; if (event.event_type === "execution.unknown") return <p>Execution outcome is unknown. Reconciliation is checking the target service before retrying.</p>; if (["execution.completed", "tool.call.completed"].includes(event.event_type)) return <p>Executor completed the registered tool with status <b>{String(payload.status)}</b>.</p>; if (["execution.failed", "execution.dead"].includes(event.event_type)) return <p>Execution stopped with status <b>{String(payload.status)}</b>: {String(payload.reason ?? "retry budget exhausted")}</p>; if (event.event_type === "agent.run.failed") return <p>Agent run failed: {String(payload.error)}</p>; return <pre>{JSON.stringify(payload, null, 2)}</pre>; }
 
 function AgentPanel({ run, steps }: { run: AgentRun | null; steps: AgentStep[] }) {
   const diagnosis = run?.result ?? null;
@@ -324,6 +378,17 @@ function TracePanel({ events }: { events: TraceEvent[] }) {
   return <section className="context-card"><div className="card-heading"><h3>Agent trace</h3><span>{events.length} events</span></div><div className="agent-steps">{events.slice(-8).map((event) => <div className="agent-step" key={event.id}><span className={`step-dot ${event.status.toLowerCase()}`} /><div><strong>{event.stage ?? event.event_type}</strong><p>{event.skill_id ? `${event.skill_id}@${event.skill_version}` : event.agent_name ?? event.event_key}</p></div></div>)}</div></section>;
 }
 
+function CollaborationPanel({ collaboration }: { collaboration: IncidentCollaboration | null }) {
+  if (!collaboration) return <section className="context-card"><h3>Response team</h3><p>正在解析服务归属与值班成员…</p></section>;
+  return <section className="context-card"><div className="card-heading"><h3>Response team</h3><span className="owner-badge">{collaboration.assignment.team_slug}</span></div><p className="routing-copy">由 {collaboration.assignment.team_name} 负责 · {collaboration.assignment.tenant_id}</p><div className="participant-list">{collaboration.participants.map((participant) => <div className="participant" key={participant.user_id}><span className="participant-avatar">{initials(participant.display_name)}</span><div><strong>{participant.display_name}</strong><small>{participant.email}</small></div><b className={`participant-role ${participant.role.toLowerCase()}`}>{participant.role}</b></div>)}{collaboration.agents.map((agent) => <div className="participant" key={agent.agent_key}><span className="participant-avatar agent">AI</span><div><strong>{agent.display_name}</strong><small>System agent · durable run state</small></div><b className="participant-role responder">{agent.role}</b></div>)}</div></section>;
+}
+
+function AlertGroupsPanel({ groups }: { groups: AlertGroupDetail[] }) {
+  if (!groups.length) return null;
+  const alertCount = groups.reduce((sum, item) => sum + item.group.alert_count, 0);
+  return <section className="context-card"><div className="card-heading"><h3>Alert correlation</h3><span className="compression-badge">{alertCount} → {groups.length}</span></div><div className="alert-group-list">{groups.map((item) => { const decision = item.decisions.at(-1); return <div className="alert-group" key={item.group.id}><div><strong>{item.group.alert_class}</strong><span>{item.group.state} · {item.group.alert_count} alerts</span></div><p>{decision?.reason ?? "Grouped by stable alert dimensions"}</p></div>; })}</div></section>;
+}
+
 function RemediationPanel({ remediation, busy, onDecision }: { remediation: Remediation | null; busy: boolean; onDecision: (decision: "APPROVED" | "REJECTED") => Promise<void> }) {
   if (!remediation) return null;
   const args = remediation.tool_call.arguments;
@@ -334,7 +399,7 @@ function MessageComposer({ onSend, disabled }: { onSend: (content: string) => Pr
 
 function CreateIncidentModal({ onClose, onCreate }: { onClose: () => void; onCreate: (input: Record<string, string>) => Promise<void> }) { const [busy, setBusy] = useState(false); const [error, setError] = useState(""); const [fingerprint] = useState(() => `manual:${crypto.randomUUID()}`); const submit = async (event: FormEvent<HTMLFormElement>) => { event.preventDefault(); setBusy(true); setError(""); const data = new FormData(event.currentTarget); try { await onCreate(Object.fromEntries(data.entries()) as Record<string, string>); } catch (e) { setError(messageOf(e)); setBusy(false); } }; return <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}><form className="modal" onSubmit={submit}><div className="modal-heading"><div><p className="eyebrow">NEW RESPONSE</p><h2>Create incident</h2></div><button type="button" onClick={onClose}>×</button></div><label>Title<input name="title" defaultValue="order-service v42 error regression" required minLength={3} maxLength={200}/></label><div className="form-grid"><label>Severity<select name="severity" defaultValue="SEV2"><option>SEV1</option><option>SEV2</option><option>SEV3</option><option>SEV4</option></select></label><label>Environment<select name="environment" defaultValue="staging"><option>staging</option><option>production</option><option>development</option></select></label></div><label>Service<input name="service_name" defaultValue="order-service" required /></label><label>Alert fingerprint<input name="alert_fingerprint" defaultValue={fingerprint} required /></label>{error && <p className="form-error">{error}</p>}<div className="modal-actions"><button type="button" onClick={onClose}>Cancel</button><button className="primary-button" disabled={busy}>{busy ? "Creating…" : "Open incident"}</button></div></form></div>; }
 
-function eventTitle(event: RoomEvent) { return event.event_type === "incident.created" ? "Incident created" : event.event_type === "incident.status_changed" ? "Status updated" : event.event_type === "agent.run.started" ? "AI investigation started" : event.event_type === "agent.run.completed" ? "AI diagnosis completed" : event.event_type === "agent.step.completed" ? "Agent evidence received" : event.event_type; }
+function eventTitle(event: RoomEvent) { return event.event_type === "incident.created" ? "Incident created" : event.event_type === "incident.routed" ? "Ownership assigned" : event.event_type.startsWith("incident.participant_") ? "Response team updated" : event.event_type === "incident.escalated" ? "Escalation applied" : event.event_type === "incident.status_changed" ? "Status updated" : event.event_type === "agent.run.started" ? "AI investigation started" : event.event_type === "agent.run.completed" ? "AI diagnosis completed" : event.event_type === "agent.step.completed" ? "Agent evidence received" : event.event_type; }
 function agentLabel(name: string) { return name === "coordinator" ? "Coordinator" : name === "evidence_aggregator" ? "Evidence aggregator" : `${name[0]?.toUpperCase()}${name.slice(1)} agent`; }
 function safeJSON(raw: string): Record<string, unknown> { try { return JSON.parse(raw); } catch { return { value: raw }; } }
 function messageOf(error: unknown) { return error instanceof Error ? error.message : "Unexpected error"; }

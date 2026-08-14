@@ -78,6 +78,19 @@ func (s *Store) Close()                         { s.pool.Close() }
 func (s *Store) Ping(ctx context.Context) error { return s.pool.Ping(ctx) }
 
 func (s *Store) Migrate(ctx context.Context, directory string) error {
+	// Advisory Lock 把所有 Core 实例的迁移串行化；锁绑定独立连接，进程退出时 PostgreSQL 自动释放。
+	// 这样双实例首次启动不会同时执行同一版本并争抢 schema_migrations 主键。
+	lockConn, err := s.pool.Acquire(ctx)
+	if err != nil {
+		return err
+	}
+	defer lockConn.Release()
+	if _, err = lockConn.Exec(ctx, `SELECT pg_advisory_lock(hashtext('relayops_schema_migrations'))`); err != nil {
+		return err
+	}
+	defer func() {
+		_, _ = lockConn.Exec(context.Background(), `SELECT pg_advisory_unlock(hashtext('relayops_schema_migrations'))`)
+	}()
 	if _, err := s.pool.Exec(ctx, `CREATE TABLE IF NOT EXISTS schema_migrations (
 		version TEXT PRIMARY KEY, applied_at TIMESTAMPTZ NOT NULL DEFAULT now())`); err != nil {
 		return err

@@ -15,6 +15,13 @@ func (b *recordingBroadcaster) Publish(_ context.Context, event domain.RoomEvent
 	return nil
 }
 
+type bridgeBroadcaster struct{ remote *Hub }
+
+func (b bridgeBroadcaster) Publish(_ context.Context, event domain.RoomEvent) error {
+	b.remote.PublishRemote(event)
+	return nil
+}
+
 func TestHubPublishesAndUnsubscribes(t *testing.T) {
 	h := NewHub()
 	s := h.Subscribe("room-1")
@@ -62,5 +69,23 @@ func TestRemoteEventDoesNotLoopBackToBroadcaster(t *testing.T) {
 		}
 	default:
 		t.Fatal("remote event not delivered")
+	}
+}
+
+func TestTwoHubInstancesReceiveSameEvent(t *testing.T) {
+	first, second := NewHub(), NewHub()
+	first.SetBroadcaster(bridgeBroadcaster{remote: second})
+	local, remote := first.Subscribe("room-1"), second.Subscribe("room-1")
+	event := domain.RoomEvent{ID: "event-1", RoomID: "room-1", RoomSeq: 7}
+	first.Publish(event)
+	for name, subscription := range map[string]*Subscription{"local": local, "remote": remote} {
+		select {
+		case got := <-subscription.Events:
+			if got.ID != event.ID || got.RoomSeq != event.RoomSeq {
+				t.Fatalf("%s 收到错误事件: %+v", name, got)
+			}
+		case <-time.After(time.Second):
+			t.Fatalf("%s 未收到跨实例事件", name)
+		}
 	}
 }

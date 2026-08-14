@@ -9,13 +9,13 @@ import (
 	"github.com/relayops/relayops/services/core/internal/domain"
 )
 
-func (s *Store) CreateIncident(ctx context.Context, commanderID string, input domain.CreateIncidentInput) (domain.Incident, domain.RoomEvent, error) {
+func (s *Store) CreateIncident(ctx context.Context, commanderID string, input domain.CreateIncidentInput) (domain.Incident, []domain.RoomEvent, error) {
 	if err := domain.ValidateIncidentInput(input); err != nil {
-		return domain.Incident{}, domain.RoomEvent{}, err
+		return domain.Incident{}, nil, err
 	}
 	tx, err := s.pool.BeginTx(ctx, pgx.TxOptions{})
 	if err != nil {
-		return domain.Incident{}, domain.RoomEvent{}, err
+		return domain.Incident{}, nil, err
 	}
 	defer tx.Rollback(ctx)
 
@@ -27,24 +27,25 @@ func (s *Store) CreateIncident(ctx context.Context, commanderID string, input do
 		Scan(&incident.ID, &incident.Title, &incident.Severity, &incident.Status, &incident.ServiceName, &incident.Environment,
 			&incident.AlertFingerprint, &incident.CommanderID, &incident.Version, &incident.StartedAt, &incident.ResolvedAt, &incident.CreatedAt, &incident.UpdatedAt)
 	if err != nil {
-		return domain.Incident{}, domain.RoomEvent{}, translate(err)
+		return domain.Incident{}, nil, translate(err)
 	}
 	if err = tx.QueryRow(ctx, `INSERT INTO rooms(incident_id) VALUES($1) RETURNING id,last_seq`, incident.ID).Scan(&incident.RoomID, &incident.LastSeq); err != nil {
-		return domain.Incident{}, domain.RoomEvent{}, err
+		return domain.Incident{}, nil, err
 	}
-	if _, err = tx.Exec(ctx, `INSERT INTO room_members(room_id,user_id,role) VALUES($1,$2,'COMMANDER')`, incident.RoomID, commanderID); err != nil {
-		return domain.Incident{}, domain.RoomEvent{}, err
+	routed, err := assignIncidentTx(ctx, tx, "default", incident, commanderID)
+	if err != nil {
+		return domain.Incident{}, nil, err
 	}
 	payload, _ := json.Marshal(map[string]any{"title": incident.Title, "severity": incident.Severity, "service_name": incident.ServiceName, "environment": incident.Environment})
 	event, err := appendEventTx(ctx, tx, incident.RoomID, "incident.created", "SYSTEM", nil, nil, payload)
 	if err != nil {
-		return domain.Incident{}, domain.RoomEvent{}, err
+		return domain.Incident{}, nil, err
 	}
 	incident.LastSeq = event.RoomSeq
 	if err = tx.Commit(ctx); err != nil {
-		return domain.Incident{}, domain.RoomEvent{}, err
+		return domain.Incident{}, nil, err
 	}
-	return incident, event, nil
+	return incident, []domain.RoomEvent{routed, event}, nil
 }
 
 func (s *Store) ListIncidents(ctx context.Context, userID string, limit int) ([]domain.Incident, error) {
@@ -103,6 +104,11 @@ func (s *Store) TransitionIncident(ctx context.Context, userID, incidentID, targ
 		resolved_at=CASE WHEN $2 THEN COALESCE(resolved_at,now()) ELSE NULL END WHERE id=$3`, target, resolved, incidentID)
 	if err != nil {
 		return domain.Incident{}, domain.RoomEvent{}, err
+	}
+	if resolved {
+		if _, err = tx.Exec(ctx, `UPDATE incident_escalations SET status='CANCELLED' WHERE incident_id=$1 AND status='PENDING'`, incidentID); err != nil {
+			return domain.Incident{}, domain.RoomEvent{}, err
+		}
 	}
 	payload, _ := json.Marshal(map[string]any{"from": current, "to": target})
 	actor := userID

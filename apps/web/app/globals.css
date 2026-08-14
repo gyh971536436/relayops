@@ -104,6 +104,18 @@ button { color: inherit; }
 .state-row strong { font: 600 18px/1.2 Georgia, serif; }
 .state-row span { padding: 3px 7px; border: 1px solid #ffffff36; border-radius: 5px; font-size: 10px; }
 .card-heading { display: flex; align-items: center; justify-content: space-between; }
+.owner-badge, .compression-badge { padding: 3px 7px; border-radius: 999px; color: var(--green); background: var(--green-soft); font-size: 8px; font-weight: 800; letter-spacing: .04em; }
+.routing-copy { margin: 7px 0 12px; }
+.participant-list, .alert-group-list { display: grid; gap: 8px; }
+.participant { display: grid; grid-template-columns: 28px minmax(0, 1fr) auto; align-items: center; gap: 8px; padding-top: 8px; border-top: 1px solid #edf0ee; }
+.participant-avatar { width: 26px; height: 26px; display: grid; place-items: center; border-radius: 50%; color: white; background: var(--navy); font-size: 8px; font-weight: 800; }
+.participant strong, .participant small { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.participant strong { font-size: 10px; }.participant small { margin-top: 2px; color: #8a9591; font-size: 8px; }
+.participant-role { padding: 3px 5px; border-radius: 4px; color: #65716d; background: #e9edeb; font-size: 7px; letter-spacing: .04em; }
+.participant-role.commander { color: #8b5a23; background: #f8e8cf; }.participant-role.responder { color: var(--green); background: var(--green-soft); }
+.alert-group { padding: 9px; border: 1px solid #e6ebe8; border-radius: 8px; background: #f8faf8; }
+.alert-group > div { display: flex; justify-content: space-between; gap: 8px; }.alert-group strong { font-size: 10px; }.alert-group span { color: #7a8782; font-size: 8px; }
+.alert-group p { margin: 6px 0 0; font-size: 9px; }
 .phase-badge { padding: 3px 6px; border-radius: 5px; color: #8b5a23; background: #f8e8cf; font-size: 9px; font-weight: 800; }
 .muted { color: var(--muted); }
 .agent-placeholder { margin-top: 15px; padding: 12px; display: flex; align-items: center; gap: 12px; border-radius: 9px; background: #f1f4f1; }

@@ -73,6 +73,53 @@ type CreateIncidentInput struct {
 	AlertFingerprint *string `json:"alert_fingerprint,omitempty"`
 }
 
+// TeamAssignment 是 Incident 创建时固化的路由结果。规则后续变化不会偷偷改写历史归属。
+type TeamAssignment struct {
+	IncidentID    string          `json:"incident_id"`
+	TenantID      string          `json:"tenant_id"`
+	OwnerTeamID   string          `json:"owner_team_id"`
+	TeamSlug      string          `json:"team_slug"`
+	TeamName      string          `json:"team_name"`
+	RoutingRule   *string         `json:"routing_rule_id,omitempty"`
+	RoutingReason json.RawMessage `json:"routing_reason"`
+	AssignedAt    time.Time       `json:"assigned_at"`
+}
+
+// IncidentParticipant 是持久化成员事实；在线 Presence 不能替代它参与授权判断。
+type IncidentParticipant struct {
+	IncidentID  string    `json:"incident_id"`
+	UserID      string    `json:"user_id"`
+	Email       string    `json:"email"`
+	DisplayName string    `json:"display_name"`
+	Role        string    `json:"role"`
+	Source      string    `json:"source"`
+	InvitedBy   *string   `json:"invited_by,omitempty"`
+	JoinedAt    time.Time `json:"joined_at"`
+	UpdatedAt   time.Time `json:"updated_at"`
+}
+
+type ParticipantInput struct {
+	UserID string `json:"user_id"`
+	Role   string `json:"role"`
+}
+
+type ParticipantRoleInput struct {
+	Role string `json:"role"`
+}
+
+type IncidentCollaboration struct {
+	Assignment   TeamAssignment        `json:"assignment"`
+	Participants []IncidentParticipant `json:"participants"`
+	Agents       []IncidentAgent       `json:"agents"`
+}
+
+type IncidentAgent struct {
+	AgentKey    string    `json:"agent_key"`
+	DisplayName string    `json:"display_name"`
+	Role        string    `json:"role"`
+	JoinedAt    time.Time `json:"joined_at"`
+}
+
 type MessageInput struct {
 	ClientMessageID string `json:"client_message_id"`
 	Content         string `json:"content"`
