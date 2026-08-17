@@ -1,4 +1,8 @@
-# 告警风暴升级阶段 4：LangGraph 动态调查与 Shadow 验证
+# 告警风暴升级阶段 4：LangGraph 动态调查与 Shadow 验证（历史记录）
+
+> 本文记录阶段 4 的候选验证方案。阶段 1 已将在线 Worker 收敛到
+> `AGENT_GRAPH_MODE=legacy|langgraph`，当前状态以 `docs/agent-upgrade/PHASE1.md`
+> 和 `docs/adr/008-langgraph-primary-runtime.md` 为准。
 
 ## 1. 为什么不能直接替换旧图
 
@@ -11,7 +15,8 @@
 新 DynamicInvestigationGraph → Shadow Diagnosis / Comparison / Trace
 ```
 
-`AGENT_DYNAMIC_GRAPH_MODE=off` 可以立即回退；当前 Durable Worker 只接受 `off|shadow`，在质量门禁通过前故意拒绝 `primary`。
+阶段 4 当时使用 `AGENT_DYNAMIC_GRAPH_MODE=off|shadow` 做回退和影子验证；阶段 1
+将在线配置迁移为 `AGENT_GRAPH_MODE=legacy|langgraph`，Shadow 保留为离线 replay。
 
 ## 2. 双层状态所有权
 

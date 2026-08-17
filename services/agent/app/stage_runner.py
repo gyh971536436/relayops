@@ -4,18 +4,41 @@ from __future__ import annotations
 
 import asyncio
 import os
+from collections.abc import Mapping
 from datetime import datetime, timezone
+from typing import Literal
 
 from .core_client import CoreClient
 from .graph import InvestigationGraph
-from .dynamic_graph import DynamicInvestigationGraph, compare_shadow
+from .dynamic_graph import DynamicInvestigationGraph
 from .models import AgentTaskLease, StageState, StartRunRequest, StartVerificationRequest
 from .verification import RecoveryVerifier
-from .telemetry import metrics
 
 
-GRAPH_VERSION = "durable-v2-dynamic-shadow-v1"
+LEGACY_GRAPH_VERSION = "durable-v2-dynamic-shadow-v1"
+GRAPH_VERSION = "durable-v3-langgraph-primary-v1"
 INVESTIGATION_STAGES = ("PLAN", "INVESTIGATE", "AGGREGATE", "DIAGNOSE", "COMPLETE")
+
+
+def resolve_graph_mode(environ: Mapping[str, str] | None = None) -> Literal["legacy", "langgraph"]:
+    """解析调查编排模式，并把阶段 0 的旧变量迁移到两态配置。
+
+    `AGENT_GRAPH_MODE` 是当前契约；旧的 `AGENT_DYNAMIC_GRAPH_MODE=off|shadow`
+    只保留为兼容读取，shadow 不再进入在线 Worker，离线比较由 evals 负责。
+    """
+    values = environ if environ is not None else os.environ
+    configured = values.get("AGENT_GRAPH_MODE")
+    if configured:
+        mode = configured.strip().lower()
+        if mode not in {"legacy", "langgraph"}:
+            raise ValueError("AGENT_GRAPH_MODE must be legacy or langgraph")
+        return mode  # type: ignore[return-value]
+    old = values.get("AGENT_DYNAMIC_GRAPH_MODE", "off").strip().lower()
+    if old in {"off", "shadow"}:
+        return "legacy"
+    if old in {"primary", "langgraph"}:
+        return "langgraph"
+    raise ValueError("AGENT_DYNAMIC_GRAPH_MODE must be off|shadow|primary for legacy compatibility")
 
 
 class DeadlineExceeded(RuntimeError):
@@ -30,14 +53,16 @@ class DurableStageRunner:
         core: CoreClient,
         dynamic: DynamicInvestigationGraph | None = None,
     ) -> None:
-        """注入官方调查图、验证器与 Core 客户端；可选挂上 Shadow LangGraph。"""
+        """注入调查图、验证器与 Core 客户端，选择 Legacy 或 LangGraph Primary。"""
         self.graph = graph
         self.verifier = verifier
         self.core = core
         self.dynamic = dynamic
-        self.dynamic_mode = os.getenv("AGENT_DYNAMIC_GRAPH_MODE", "off").lower()
-        if self.dynamic_mode not in {"off", "shadow"}:
-            raise ValueError("durable worker supports AGENT_DYNAMIC_GRAPH_MODE=off|shadow; primary requires quality-gate promotion")
+        self.graph_mode = resolve_graph_mode()
+        # 保留属性名，降低旧测试与外部脚本的迁移成本；它不再驱动在线 shadow。
+        self.dynamic_mode = "primary" if self.graph_mode == "langgraph" else "off"
+        if self.graph_mode == "langgraph" and self.dynamic is None:
+            raise ValueError("AGENT_GRAPH_MODE=langgraph requires a LangGraph runtime")
 
     def _remaining_seconds(self, lease: AgentTaskLease) -> float:
         """计算任务 Deadline 剩余秒数，防止租约内执行越过事故调查时限。"""
@@ -74,11 +99,16 @@ class DurableStageRunner:
             state = StageState(request=request)
             completed_stage = None
         else:
-            if lease.checkpoint.graph_version != GRAPH_VERSION:
+            allowed_versions = {GRAPH_VERSION}
+            if self.graph_mode == "legacy":
+                allowed_versions.add(LEGACY_GRAPH_VERSION)
+            if lease.checkpoint.graph_version not in allowed_versions:
                 raise ValueError(
-                    f"checkpoint graph version {lease.checkpoint.graph_version!r} is incompatible with {GRAPH_VERSION!r}"
+                    f"checkpoint graph version {lease.checkpoint.graph_version!r} is incompatible with mode {self.graph_mode!r}"
                 )
             state = StageState.model_validate(lease.checkpoint.state)
+            if self.graph_mode == "langgraph" and state.graph_mode != "langgraph":
+                raise ValueError("a Legacy checkpoint cannot be resumed by LangGraph Primary")
             if lease.checkpoint.skill_id:
                 manifest = self.graph.catalog.get(lease.checkpoint.skill_id)
                 if lease.checkpoint.skill_version != manifest.version or lease.checkpoint.manifest_sha256 != manifest.manifest_sha256:
@@ -86,6 +116,10 @@ class DurableStageRunner:
             # Checkpoint 中的 token 属于旧 Lease；恢复时必须覆盖为本次 Claim 的 fencing token。
             state = state.model_copy(update={"request": request})
             completed_stage = lease.checkpoint.stage
+
+        if self.graph_mode == "langgraph":
+            await self._investigate_langgraph(lease, worker_id, request, state, completed_stage)
+            return
 
         start_index = 0 if completed_stage is None else INVESTIGATION_STAGES.index(completed_stage) + 1
         for stage in INVESTIGATION_STAGES[start_index:]:
@@ -101,32 +135,6 @@ class DurableStageRunner:
                         callback_token=self.core.token,
                         parent_deadline_at=lease.task.deadline_at,
                     )
-                if stage == "DIAGNOSE" and self.dynamic is not None and self.dynamic_mode == "shadow":
-                    shadow_remaining = self._remaining_seconds(lease)
-                    if shadow_remaining <= 0:
-                        raise DeadlineExceeded("agent run deadline exceeded before dynamic shadow")
-                    shadow_request = request.model_copy(update={"limits": request.limits.model_copy(update={
-                        "deadline_seconds": max(3, min(request.limits.deadline_seconds, int(shadow_remaining))),
-                    })})
-                    async with asyncio.timeout(shadow_remaining):
-                        candidate = await self.dynamic.run(shadow_request, mode="shadow")
-                    comparison = compare_shadow(state, candidate)
-                    metrics.inc("dynamic_shadow_root_cause", "match" if comparison.same_root_cause else "changed")
-                    metrics.inc("dynamic_shadow_citations", "match" if comparison.same_citations else "changed")
-                    state = state.model_copy(update={
-                        "dynamic_graph_ref": candidate.checkpoint_id,
-                        "dynamic_shadow_report": comparison.model_dump(mode="json"),
-                    })
-                    await self.core.trace({
-                        "trace_id": request.trace_id,
-                        "run_id": str(request.run_id),
-                        "task_id": str(lease.task.task_id),
-                        "event_key": "dynamic_graph.shadow",
-                        "event_type": "SHADOW_COMPARISON",
-                        "stage": "DIAGNOSE",
-                        "status": "SUCCEEDED",
-                        "attributes": comparison.model_dump(mode="json"),
-                    })
             await self.core.trace({
                 "trace_id": request.trace_id, "run_id": str(request.run_id), "task_id": str(lease.task.task_id),
                 "event_key": f"stage.{stage}", "event_type": "STAGE_COMPLETED", "stage": stage,
@@ -144,8 +152,75 @@ class DurableStageRunner:
             )
         await self.core.complete(str(lease.task.task_id), worker_id, lease.task.fencing_token)
 
+    async def _investigate_langgraph(
+        self,
+        lease: AgentTaskLease,
+        worker_id: str,
+        request: StartRunRequest,
+        state: StageState,
+        completed_stage: str | None,
+    ) -> None:
+        """执行或恢复 LangGraph Primary，Core 仍是业务 Checkpoint 与审批事实源。"""
+        if self.dynamic is None:
+            raise RuntimeError("LangGraph Primary is not initialized")
+        if completed_stage == "COMPLETE":
+            await self.core.complete(str(lease.task.task_id), worker_id, lease.task.fencing_token)
+            return
+        remaining = self._remaining_seconds(lease)
+        if remaining <= 0:
+            raise DeadlineExceeded("agent run deadline exceeded before LangGraph Primary")
+        primary_request = request.model_copy(update={"limits": request.limits.model_copy(update={
+            "deadline_seconds": max(3, min(request.limits.deadline_seconds, int(remaining))),
+        })})
+        async with asyncio.timeout(remaining):
+            result = await self.dynamic.run(
+                primary_request,
+                mode="primary",
+                approval_mode="core",
+                callback_url=self._callback_url(request.run_id),
+                callback_token=self.core.token,
+                # 无论 Core Checkpoint 是否已经落盘，都尝试从同一 thread_id 恢复。
+                resume_existing=True,
+            )
+        control = result.control
+        state = result.artifact.model_copy(update={
+            "graph_mode": "langgraph",
+            "langgraph_checkpoint_id": result.checkpoint_id,
+            "dynamic_graph_ref": result.checkpoint_id,
+            "dynamic_control": {
+                key: control.get(key)
+                for key in ("node", "round", "terminal_state", "tool_calls_used", "token_usage")
+            },
+        })
+        await self.core.trace({
+            "trace_id": request.trace_id,
+            "run_id": str(request.run_id),
+            "task_id": str(lease.task.task_id),
+            "event_key": "dynamic_graph.primary",
+            "event_type": "LANGGRAPH_PRIMARY_COMPLETED",
+            "stage": "COMPLETE",
+            "status": "SUCCEEDED",
+            "attributes": {
+                "checkpoint_id": result.checkpoint_id,
+                "node": control.get("node"),
+                "round": control.get("round"),
+                "terminal_state": control.get("terminal_state"),
+                "tool_calls_used": control.get("tool_calls_used"),
+                "token_usage": control.get("token_usage"),
+            },
+        })
+        await self.core.checkpoint(
+            str(lease.task.task_id), worker_id, "COMPLETE", GRAPH_VERSION,
+            state.model_dump(mode="json", exclude={"request": {"callback_url", "callback_token", "callback_required"}}),
+            skill_id=state.skill.skill_id if state.skill else None,
+            skill_version=state.skill.version if state.skill else None,
+            manifest_sha256=state.skill.manifest_sha256 if state.skill else None,
+            fencing_token=lease.task.fencing_token,
+        )
+        await self.core.complete(str(lease.task.task_id), worker_id, lease.task.fencing_token)
+
     async def close(self) -> None:
-        """关闭 Shadow LangGraph 的 SQLite Checkpointer，避免进程退出时泄漏连接。"""
+        """关闭 LangGraph SQLite Checkpointer，避免进程退出时泄漏连接。"""
         if self.dynamic is not None:
             await self.dynamic.saver.close()
 

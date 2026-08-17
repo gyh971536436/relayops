@@ -20,7 +20,7 @@ from .runtime import AgentRuntime
 from .tools import FixtureObservabilitySource, HTTPObservabilitySource, RunbookSearch, ToolRegistry
 from .mcp_transport import MCPObservabilityAdapter, StreamableHTTPMCPClient, build_mcp_tools
 from .verification import RecoveryVerifier
-from .stage_runner import DurableStageRunner
+from .stage_runner import DurableStageRunner, resolve_graph_mode
 from .worker import AgentWorker
 from .telemetry import metrics
 from .dynamic_graph import DynamicInvestigationGraph
@@ -58,9 +58,9 @@ def create_app(*, runtime: AgentRuntime | None = None, worker: AgentWorker | Non
         graph.tools.audit_sink = core.record_tool_invocation
         if isinstance(reasoner, OpenAIReasoner):
             reasoner.audit_sink = core.record_model_call
-        dynamic_mode = os.getenv("AGENT_DYNAMIC_GRAPH_MODE", "off").lower()
+        graph_mode = resolve_graph_mode()
         dynamic = None
-        if dynamic_mode == "shadow":
+        if graph_mode == "langgraph":
             saver = SQLiteCheckpointSaver(os.getenv("LANGGRAPH_CHECKPOINT_DB", "/tmp/relayops-langgraph.sqlite3"))
             dynamic = DynamicInvestigationGraph(
                 graph,

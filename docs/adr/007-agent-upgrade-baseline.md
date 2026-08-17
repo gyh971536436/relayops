@@ -2,14 +2,14 @@
 
 ## 状态
 
-已接受，适用于 Agent 架构升级阶段 0。
+已接受，适用于 Agent 架构升级阶段 0；阶段 1 的在线运行决策由 ADR-008 补充。
 
 ## 背景
 
 RelayOps 当前同时存在两种 Agent 编排实现：
 
 1. `InvestigationGraph`：基于自研 `GraphState + asyncio` 的四阶段调查图，是当前稳定业务路径；
-2. `DynamicInvestigationGraph`：基于 LangGraph `StateGraph` 的动态调查图，支持 Checkpoint、有限重规划和 Interrupt，目前通过 `AGENT_DYNAMIC_GRAPH_MODE=shadow` 做候选验证。
+2. `DynamicInvestigationGraph`：基于 LangGraph `StateGraph` 的动态调查图，支持 Checkpoint、有限重规划和 Interrupt；阶段 0 时通过 `AGENT_DYNAMIC_GRAPH_MODE=shadow` 做候选验证。
 
 如果在没有冻结输入、输出和恢复边界的情况下直接切换，会无法判断回归来自模型、工具、证据聚合还是编排器。
 
@@ -17,7 +17,7 @@ RelayOps 当前同时存在两种 Agent 编排实现：
 
 ### 1. 升级顺序
 
-阶段 0 只冻结事实、契约和评测基线；阶段 1 才讨论 LangGraph Primary；阶段 3 才拆分 Supervisor 和 Specialist 子图；阶段 5 才引入 Hybrid RAG。
+阶段 0 只冻结事实、契约和评测基线；阶段 1 由 ADR-008 将 LangGraph 提升为 Primary；阶段 3 才拆分 Supervisor 和 Specialist 子图；阶段 5 才引入 Hybrid RAG。
 
 ### 2. 业务事实来源
 

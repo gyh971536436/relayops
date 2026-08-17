@@ -35,6 +35,7 @@ class GapAnalysis(BaseModel):
 class DynamicState(TypedDict, total=False):
     thread_id: str
     mode: str
+    approval_mode: str
     node: str
     selected_skill: str
     plan: list[str]
@@ -133,21 +134,44 @@ class DynamicInvestigationGraph:
         request: StartRunRequest,
         *,
         mode: Literal["shadow", "primary"] = "shadow",
+        approval_mode: Literal["graph", "core"] = "graph",
         callback_url: str = "",
         callback_token: str = "",
+        resume_existing: bool = False,
     ) -> DynamicRunResult:
-        """从空 Artifact 启动一次动态调查，用于 Shadow 对比或未来 Primary 路径。"""
+        """启动或恢复动态调查。
+
+        `approval_mode=core` 表示 Primary 只负责生成建议，写操作审批仍由 Core
+        的 RemediationProposal 事实源负责，避免一次诊断产生两套审批状态。
+        """
         thread_id = str(request.run_id)
         request = request.model_copy(update={
             "callback_url": callback_url or None,
             "callback_token": callback_token or None,
             "callback_required": bool(callback_url),
         })
-        artifact = StageState(request=request)
-        await self.saver.save_artifact(thread_id, artifact.model_dump(mode="json"))
+        config = self._config(thread_id)
+        existing_checkpoint = await self.saver.aget_tuple(config) if resume_existing else None
+        existing_artifact = await self.saver.load_artifact(thread_id) if resume_existing else None
+        if existing_checkpoint is not None and existing_artifact is not None:
+            existing_values = existing_checkpoint.checkpoint.get("channel_values", {})
+            existing_mode = existing_values.get("mode")
+            if existing_mode and existing_mode != mode:
+                raise ValueError(
+                    f"existing LangGraph thread mode {existing_mode!r} is incompatible with requested {mode!r}"
+                )
+            saved_approval_mode = existing_values.get("approval_mode")
+            if saved_approval_mode and saved_approval_mode != approval_mode:
+                raise ValueError(
+                    f"existing LangGraph approval mode {saved_approval_mode!r} is incompatible with requested {approval_mode!r}"
+                )
+        else:
+            artifact = StageState(request=request)
+            await self.saver.save_artifact(thread_id, artifact.model_dump(mode="json"))
         control: DynamicState = {
             "thread_id": thread_id,
             "mode": mode,
+            "approval_mode": approval_mode,
             "node": "start",
             "round": 0,
             "max_rounds": self.max_rounds,
@@ -157,7 +181,7 @@ class DynamicInvestigationGraph:
             "terminal_state": "RUNNING",
         }
         async with asyncio.timeout(request.limits.deadline_seconds):
-            result = await self.graph.ainvoke(control, self._config(thread_id))
+            result = await self.graph.ainvoke(None if existing_checkpoint is not None else control, config)
         return await self._result(thread_id, result)
 
     async def resume(self, thread_id: str, approval: dict[str, Any] | None = None) -> DynamicRunResult:
@@ -199,7 +223,11 @@ class DynamicInvestigationGraph:
     async def _triage(self, state: DynamicState) -> DynamicState:
         """复用官方 PLAN 阶段选择 Skill，作为动态图的入口分流。"""
         artifact = await self._artifact(state)
-        artifact = await self.legacy.run_stage("PLAN", artifact, callback_url="", callback_token="")
+        artifact = await self.legacy.run_stage(
+            "PLAN", artifact,
+            callback_url=artifact.request.callback_url or "",
+            callback_token=artifact.request.callback_token or "",
+        )
         await self._save(state, artifact)
         return {"node": "triage", "selected_skill": artifact.skill.skill_id if artifact.skill else "unknown", "plan": artifact.plan}
 
@@ -222,7 +250,11 @@ class DynamicInvestigationGraph:
     async def _parallel_specialists(self, state: DynamicState) -> DynamicState:
         """复用官方 INVESTIGATE 阶段并行调用 Specialist，并累计轮次与预算消耗。"""
         artifact = await self._artifact(state)
-        artifact = await self.legacy.run_stage("INVESTIGATE", artifact, callback_url="", callback_token="")
+        artifact = await self.legacy.run_stage(
+            "INVESTIGATE", artifact,
+            callback_url=artifact.request.callback_url or "",
+            callback_token=artifact.request.callback_token or "",
+        )
         await self._save(state, artifact)
         return {
             "node": "parallel_specialists",
@@ -234,7 +266,11 @@ class DynamicInvestigationGraph:
     async def _aggregate(self, state: DynamicState) -> DynamicState:
         """复用官方 AGGREGATE 阶段汇总证据、冲突与缺失项。"""
         artifact = await self._artifact(state)
-        artifact = await self.legacy.run_stage("AGGREGATE", artifact, callback_url="", callback_token="")
+        artifact = await self.legacy.run_stage(
+            "AGGREGATE", artifact,
+            callback_url=artifact.request.callback_url or "",
+            callback_token=artifact.request.callback_token or "",
+        )
         await self._save(state, artifact)
         return {
             "node": "aggregate",
@@ -287,7 +323,11 @@ class DynamicInvestigationGraph:
     async def _diagnose(self, state: DynamicState) -> DynamicState:
         """复用官方 DIAGNOSE，并按冲突/缺失证据压低置信度或标记弃权。"""
         artifact = await self._artifact(state)
-        artifact = await self.legacy.run_stage("DIAGNOSE", artifact, callback_url="", callback_token="")
+        artifact = await self.legacy.run_stage(
+            "DIAGNOSE", artifact,
+            callback_url=artifact.request.callback_url or "",
+            callback_token=artifact.request.callback_token or "",
+        )
         diagnosis = artifact.diagnosis
         if diagnosis is None:
             raise RuntimeError("diagnosis node returned no diagnosis")
@@ -312,8 +352,14 @@ class DynamicInvestigationGraph:
 
     @staticmethod
     def _route_action(state: DynamicState) -> str:
-        """Primary 模式且需要写操作时进入审批门；Shadow 模式直接完成。"""
-        return "approval_gate" if state.get("mode") == "primary" and state.get("requires_approval") else "complete"
+        """图自持审批时中断；Core 持有审批事实时只收口建议。"""
+        return (
+            "approval_gate"
+            if state.get("mode") == "primary"
+            and state.get("approval_mode", "graph") == "graph"
+            and state.get("requires_approval")
+            else "complete"
+        )
 
     async def _approval_gate(self, state: DynamicState) -> DynamicState:
         """中断图执行等待人工批准，确保写操作不会由 Agent 自行推进。"""

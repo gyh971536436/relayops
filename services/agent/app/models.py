@@ -346,8 +346,13 @@ class StageState(BaseModel):
     compression_report: CompressionReport | None = None
     tool_calls_used: int = 0
     token_usage: int = 0
+    # graph_mode 标记本次调查由哪一种编排器产生；Core 只保存它用于恢复校验，
+    # 不把 LangGraph 的内部 Channel 当成业务事实。
+    graph_mode: Literal["legacy", "langgraph"] = "legacy"
+    langgraph_checkpoint_id: str | None = None
     dynamic_graph_ref: str | None = None
     dynamic_shadow_report: dict[str, Any] | None = None
+    dynamic_control: dict[str, Any] | None = None
 
 
 class DurableTaskStatus(StrEnum):

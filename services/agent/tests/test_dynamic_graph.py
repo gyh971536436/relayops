@@ -117,3 +117,31 @@ async def test_primary_graph_interrupt_survives_process_restart_and_resumes_appr
     assert resumed.control["terminal_state"] == "APPROVED"
     assert resumed.control["approval"]["approval_id"] == "approval-1"
     await second_saver.close()
+
+
+async def test_primary_core_approval_mode_keeps_core_as_approval_authority(tmp_path) -> None:
+    saver = SQLiteCheckpointSaver(tmp_path / "core-approval.sqlite3")
+    graph = DynamicInvestigationGraph(legacy(), saver)
+    result = await graph.run(request(), mode="primary", approval_mode="core")
+
+    assert not result.control.get("__interrupt__")
+    assert result.control["node"] == "complete"
+    assert result.control["requires_approval"] is True
+    await saver.close()
+
+
+async def test_primary_graph_resumes_after_worker_restart_without_repeating_specialists(tmp_path) -> None:
+    path = tmp_path / "primary-resume.sqlite3"
+    first_saver = SQLiteCheckpointSaver(path)
+    first = DynamicInvestigationGraph(legacy(), first_saver, interrupt_after=["parallel_specialists"])
+    run_request = request()
+    paused = await first.run(run_request, mode="primary", approval_mode="core")
+    assert paused.control["node"] == "parallel_specialists"
+    await first_saver.close()
+
+    second_saver = SQLiteCheckpointSaver(path)
+    second = DynamicInvestigationGraph(legacy(), second_saver)
+    resumed = await second.run(run_request, mode="primary", approval_mode="core", resume_existing=True)
+    assert resumed.control["terminal_state"] == "DIAGNOSED"
+    assert resumed.control["round"] == 1
+    await second_saver.close()
