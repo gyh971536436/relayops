@@ -757,7 +757,7 @@ Token Budget 也应在调用前预留，并在响应后按真实 usage 对账。
 
 **项目落点：** 当前并行由 `asyncio.gather` 实现，阶段恢复由自研 Durable Worker、Lease 和 `AgentCheckpoint` 实现。
 
-**高频追问：** LangGraph 在项目中用在哪里？应回答：`dynamic_graph.py` 使用 StateGraph、条件路由、SQLite Checkpointer 和 Interrupt 做动态调查候选验证；稳定业务结果仍由自研 GraphState 路径产生。
+**高频追问：** LangGraph 在项目中用在哪里？应回答：`dynamic_graph.py` 使用 StateGraph、条件路由、共享 PostgreSQL Checkpointer 和有界恢复做正式调查编排；Legacy GraphState 只作为离线回归基线，Core 仍负责业务状态、Fencing 和审批。
 
 **避免踩坑：** 不要照读 README 或旧面试文档中的 LangGraph 描述，也不要虚构框架 API、CheckpointSaver 或 Interrupt 使用经验。
 

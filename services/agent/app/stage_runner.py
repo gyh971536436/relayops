@@ -11,12 +11,13 @@ from typing import Literal
 from .core_client import CoreClient
 from .graph import InvestigationGraph
 from .dynamic_graph import DynamicInvestigationGraph
+from .langgraph_checkpoint import LANGGRAPH_GRAPH_VERSION
 from .models import AgentTaskLease, StageState, StartRunRequest, StartVerificationRequest
 from .verification import RecoveryVerifier
 
 
 LEGACY_GRAPH_VERSION = "durable-v2-dynamic-shadow-v1"
-GRAPH_VERSION = "durable-v3-langgraph-primary-v1"
+GRAPH_VERSION = LANGGRAPH_GRAPH_VERSION
 INVESTIGATION_STAGES = ("PLAN", "INVESTIGATE", "AGGREGATE", "DIAGNOSE", "COMPLETE")
 
 
@@ -74,6 +75,24 @@ class DurableStageRunner:
     def _callback_url(self, run_id: object) -> str:
         """构造指向 Core 的步骤回调地址，用于把阶段进度写入持久化 Run。"""
         return f"{self.core.callback_base_url}/internal/v1/agent-runs/{run_id}/steps"
+
+    async def prepare(self) -> None:
+        """在 Worker 启动前完成共享 Checkpointer setup，避免首个任务才发现数据库不可用。"""
+        if self.dynamic is None:
+            return
+        setup = getattr(self.dynamic.saver, "setup", None)
+        if setup is not None:
+            await setup()
+        health_check = getattr(self.dynamic.saver, "health_check", None)
+        if health_check is not None and not await health_check():
+            raise RuntimeError("LangGraph checkpoint PostgreSQL is not ready")
+
+    async def checkpoint_ready(self) -> bool:
+        """为 Agent readiness probe 提供 Checkpointer 健康状态。"""
+        if self.dynamic is None:
+            return True
+        health_check = getattr(self.dynamic.saver, "health_check", None)
+        return True if health_check is None else bool(await health_check())
 
     async def execute(self, lease: AgentTaskLease, worker_id: str) -> None:
         """按任务类型分发调查或验证，是 Worker 领取租约后的唯一执行入口。"""

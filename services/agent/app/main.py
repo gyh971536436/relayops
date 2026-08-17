@@ -24,7 +24,7 @@ from .stage_runner import DurableStageRunner, resolve_graph_mode
 from .worker import AgentWorker
 from .telemetry import metrics
 from .dynamic_graph import DynamicInvestigationGraph
-from .langgraph_checkpoint import SQLiteCheckpointSaver
+from .langgraph_checkpoint import PostgresCheckpointSaver, SQLiteCheckpointSaver
 from fastapi.responses import PlainTextResponse
 
 
@@ -61,7 +61,13 @@ def create_app(*, runtime: AgentRuntime | None = None, worker: AgentWorker | Non
         graph_mode = resolve_graph_mode()
         dynamic = None
         if graph_mode == "langgraph":
-            saver = SQLiteCheckpointSaver(os.getenv("LANGGRAPH_CHECKPOINT_DB", "/tmp/relayops-langgraph.sqlite3"))
+            backend = os.getenv("LANGGRAPH_CHECKPOINT_BACKEND", "postgres").lower()
+            if backend == "postgres":
+                saver = PostgresCheckpointSaver.from_env()
+            elif backend == "sqlite":
+                saver = SQLiteCheckpointSaver(os.getenv("LANGGRAPH_CHECKPOINT_DB", "/tmp/relayops-langgraph.sqlite3"))
+            else:
+                raise ValueError("LANGGRAPH_CHECKPOINT_BACKEND must be postgres or sqlite")
             dynamic = DynamicInvestigationGraph(
                 graph,
                 saver,
@@ -93,6 +99,9 @@ def create_app(*, runtime: AgentRuntime | None = None, worker: AgentWorker | Non
         """启动时拉起持久化 Worker，关闭时取消任务并释放 HTTP 客户端。"""
         worker_task: asyncio.Task[None] | None = None
         if worker is not None:
+            prepare = getattr(worker.runner, "prepare", None)
+            if prepare is not None:
+                await prepare()
             worker_task = asyncio.create_task(worker.run_forever(), name="relayops-agent-worker")
             app.state.worker_task = worker_task
         try:
@@ -122,10 +131,14 @@ def create_app(*, runtime: AgentRuntime | None = None, worker: AgentWorker | Non
 
     @app.get("/health/ready")
     async def ready() -> dict[str, str]:
-        """就绪探针：启用 Worker 时要求轮询协程仍在运行。"""
+        """就绪探针：启用 Worker 时要求轮询和 LangGraph Checkpointer 都健康。"""
         task = app.state.worker_task
         if worker is not None and (task is None or task.done()):
             raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="agent worker is not running")
+        if worker is not None:
+            checkpoint_ready = getattr(worker.runner, "checkpoint_ready", None)
+            if checkpoint_ready is not None and not await checkpoint_ready():
+                raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="langgraph checkpoint is not ready")
         return {"status": "ready"}
 
     @app.get("/metrics", response_class=PlainTextResponse)

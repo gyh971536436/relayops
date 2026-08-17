@@ -30,7 +30,6 @@ Fencing、StepEvent、RemediationProposal、Verification 和业务 Checkpoint。
 ## 后果
 
 - 正向：动态图、Checkpoint、重规划成为真实运行路径；旧 API、StepEvent 和 Core 审批不变。
-- 代价：阶段 1 的 SQLite 仍是单实例能力，生产多 Worker 需要阶段 2 的共享 PostgreSQL Saver。
+- 代价：共享 PostgreSQL Checkpointer 需要独立连接池和 schema 迁移；SQLite 只保留为显式测试模式。
 - 回滚：设置 `AGENT_GRAPH_MODE=legacy`，不需要改数据库 Schema；不兼容的 LangGraph
   Checkpoint 会显式报错，不会被旧图误读。
-

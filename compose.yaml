@@ -276,6 +276,15 @@ services:
       AGENT_TOOL_CACHE_ENTRIES: ${AGENT_TOOL_CACHE_ENTRIES:-1024}
       AGENT_GRAPH_MODE: ${AGENT_GRAPH_MODE:-langgraph}
       AGENT_MAX_INVESTIGATION_ROUNDS: ${AGENT_MAX_INVESTIGATION_ROUNDS:-3}
+      LANGGRAPH_CHECKPOINT_BACKEND: ${LANGGRAPH_CHECKPOINT_BACKEND:-postgres}
+      LANGGRAPH_POSTGRES_DSN: ${LANGGRAPH_POSTGRES_DSN:-postgres://relayops:relayops@postgres:5432/relayops?sslmode=disable}
+      LANGGRAPH_POSTGRES_SCHEMA: ${LANGGRAPH_POSTGRES_SCHEMA:-langgraph}
+      LANGGRAPH_DB_MIN_CONNS: ${LANGGRAPH_DB_MIN_CONNS:-1}
+      LANGGRAPH_DB_MAX_CONNS: ${LANGGRAPH_DB_MAX_CONNS:-8}
+      LANGGRAPH_DB_ACQUIRE_TIMEOUT: ${LANGGRAPH_DB_ACQUIRE_TIMEOUT:-2}
+      LANGGRAPH_DB_STATEMENT_TIMEOUT_MS: ${LANGGRAPH_DB_STATEMENT_TIMEOUT_MS:-5000}
+      LANGGRAPH_DB_MAX_IDLE: ${LANGGRAPH_DB_MAX_IDLE:-300}
+      LANGGRAPH_DB_MAX_LIFETIME: ${LANGGRAPH_DB_MAX_LIFETIME:-1800}
       LANGGRAPH_CHECKPOINT_DB: /data/langgraph.sqlite3
       MCP_OBSERVABILITY_URL: http://mcp-observability:8100/mcp
       MCP_ALLOWED_SERVERS: observability
@@ -288,6 +297,8 @@ services:
       demo-order:
         condition: service_healthy
       core:
+        condition: service_healthy
+      postgres:
         condition: service_healthy
       mcp-observability:
         condition: service_started

@@ -2,7 +2,7 @@
 
 ## 状态
 
-已接受并于告警风暴升级阶段 4 落地。旧图仍产生正式结果，LangGraph 先以 Shadow 模式运行。
+已接受并于阶段 4～2 逐步落地。阶段 1 起 LangGraph 为正式调查主路径，Legacy 只作离线回归。
 
 ## 背景
 
@@ -25,7 +25,7 @@ RelayOps 已使用 Core/PostgreSQL 持久化 AgentRun、AgentTask、Lease 和阶
 - Interrupt 所需的内部状态；
 - 使用稳定 `thread_id=agent_run_id` 恢复同一次调查。
 
-当前 Shadow 实现使用 WAL 模式 SQLite Saver，并通过独立 `graph_artifacts` 表隔离 Evidence/Context 与轻量控制状态。容器将数据库挂载到 `/data`，进程重启后可恢复。SQLite 不拥有业务事实；多 Agent 实例正式切换前必须替换为共享 PostgreSQL Saver 或按稳定分片保证同一 thread 只落到同一持久卷。
+阶段 2 默认使用独立 `langgraph` schema 的 PostgreSQL Saver，并通过独立 `graph_artifacts` 表隔离 Evidence/Context 与轻量控制状态。连接池有独立的最大连接数、获取超时、statement timeout、空闲回收和健康探针；setup 使用幂等 DDL，允许多个 Worker 并发启动。SQLite 仅通过 `LANGGRAPH_CHECKPOINT_BACKEND=sqlite` 显式启用，用于快速单元测试和无数据库演示。
 
 ### Evidence 与 Context 负责
 
@@ -52,10 +52,10 @@ Temporal 很适合 Durable Workflow，但当前再引入会形成 Core Task、Te
 
 ### 继续只用固定阶段 Checkpoint
 
-对固定 DAG 足够，但无法精确恢复动态分支和 Interrupt。当前保留为稳定路径，阶段 4 以 Shadow 和 Feature Flag 引入动态图。
+对固定 DAG 足够，但无法精确恢复动态分支和 Interrupt。阶段 1 由 LangGraph Primary 负责动态内部状态，Core 仍负责业务阶段；阶段 2 再把内部 Checkpoint 从 SQLite 迁移到共享 PostgreSQL。
 
 ## 影响
 
-- 阶段 4 必须先 Shadow 对比，不能直接删除旧 Graph。
+- Legacy Graph 必须保留为离线回归基线，不能删除。
 - Graph Checkpoint 不是业务审计记录；关键结论仍需进入 Core Trace/RoomEvent。
 - 任意执行路径都不能绕过现有 Tool Policy、Evidence Ledger、Approval 和 Executor。

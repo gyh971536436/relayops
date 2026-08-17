@@ -13,7 +13,7 @@ from pydantic import BaseModel, Field
 
 from .graph import InvestigationGraph
 from .evidence import EvidenceLedger
-from .langgraph_checkpoint import SQLiteCheckpointSaver
+from .langgraph_checkpoint import LANGGRAPH_GRAPH_VERSION, PostgresCheckpointSaver, SQLiteCheckpointSaver
 from .models import Diagnosis, StageState, StartRunRequest
 from .telemetry import metrics
 
@@ -78,7 +78,7 @@ class DynamicInvestigationGraph:
     def __init__(
         self,
         legacy: InvestigationGraph,
-        saver: SQLiteCheckpointSaver,
+        saver: SQLiteCheckpointSaver | PostgresCheckpointSaver,
         *,
         max_rounds: int = 3,
         interrupt_after: list[str] | None = None,
@@ -192,8 +192,8 @@ class DynamicInvestigationGraph:
 
     @staticmethod
     def _config(thread_id: str) -> dict[str, Any]:
-        """把 run_id 映射为 LangGraph thread_id，隔离一次调查的 Checkpoint。"""
-        return {"configurable": {"thread_id": thread_id}}
+        """把 run_id 映射为 LangGraph thread_id，并固定图版本恢复边界。"""
+        return {"configurable": {"thread_id": thread_id, "graph_version": LANGGRAPH_GRAPH_VERSION}}
 
     async def _result(self, thread_id: str, control: dict[str, Any]) -> DynamicRunResult:
         """组装控制面状态与业务 Artifact，供 Shadow 比较和 Checkpoint 引用。"""
