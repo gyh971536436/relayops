@@ -16,7 +16,8 @@ from .gap import GapAnalysis, GapAnalyzer, GapInputs
 from .graph import InvestigationGraph
 from .evidence import EvidenceLedger
 from .langgraph_checkpoint import LANGGRAPH_GRAPH_VERSION, PostgresCheckpointSaver, SQLiteCheckpointSaver
-from .models import Diagnosis, SpecialistRequest, StageState, StartRunRequest, SupervisorPlan
+from .models import ActionProposal, Diagnosis, SpecialistRequest, StageState, StartRunRequest, SupervisorPlan
+from .policy import PromptInjectionError, build_action_proposal
 from .telemetry import metrics
 
 
@@ -51,6 +52,7 @@ class DynamicState(TypedDict, total=False):
     diagnosis: dict[str, Any]
     requires_approval: bool
     approval: dict[str, Any]
+    action_proposal: dict[str, Any]
     terminal_state: str
     stop_reason: str
 
@@ -185,7 +187,29 @@ class DynamicInvestigationGraph:
         return await self._result(thread_id, result)
 
     async def resume(self, thread_id: str, approval: dict[str, Any] | None = None) -> DynamicRunResult:
-        """从审批中断点恢复图执行，把人工决策写回 LangGraph Checkpoint。"""
+        """从审批中断点恢复图执行；审批事实必须带 approval_id 和提案哈希。"""
+        if approval is not None:
+            if not isinstance(approval, dict) or not approval.get("approval_id"):
+                raise ValueError("approval_id is required; LangGraph is not the approval authority")
+            checkpoint = await self.saver.aget_tuple(self._config(thread_id))
+            values = checkpoint.checkpoint.get("channel_values", {}) if checkpoint else {}
+            proposal_raw = values.get("action_proposal")
+            if proposal_raw:
+                proposal = ActionProposal.model_validate(proposal_raw)
+                supplied_hash = approval.get("proposal_hash")
+                # 兼容阶段 1 产生的旧 SQLite Checkpoint：客户端只传 approval_id 时，
+                # 由已持久化提案补全哈希；新调用方应始终显式传入并由 Core 校验。
+                if supplied_hash is None:
+                    supplied_hash = proposal.proposal_hash or proposal.calculate_hash()
+                    approval = dict(approval, proposal_hash=supplied_hash)
+                if supplied_hash != proposal.calculate_hash() or supplied_hash != proposal.proposal_hash:
+                    raise ValueError("approval proposal hash does not match the persisted proposal")
+                decision = approval.get("decision")
+                if decision is None:
+                    decision = "APPROVED" if approval.get("approved") is True else "REJECTED"
+                if decision not in {"APPROVED", "REJECTED"}:
+                    raise ValueError("approval decision must be APPROVED or REJECTED")
+                approval = dict(approval, decision=decision, approved=decision == "APPROVED")
         command: Command[Any] | None = Command(resume=approval) if approval is not None else None
         result = await self.graph.ainvoke(command, self._config(thread_id))
         return await self._result(thread_id, result)
@@ -479,9 +503,24 @@ class DynamicInvestigationGraph:
         return {"node": "diagnose", "diagnosis": diagnosis.model_dump(mode="json"), "terminal_state": terminal}
 
     async def _propose_action(self, state: DynamicState) -> DynamicState:
-        """若诊断提出写操作工具，则标记需要人工审批，否则直接完成。"""
+        """把诊断转换为版本化提案；风险和参数由策略代码决定，不信任模型文本。"""
         diagnosis = Diagnosis.model_validate(state["diagnosis"])
-        return {"node": "propose_action", "requires_approval": bool(diagnosis.proposed_tool)}
+        artifact = await self._artifact(state)
+        try:
+            proposal = build_action_proposal(diagnosis, artifact.request.incident, artifact.evidence)
+        except PromptInjectionError as exc:
+            return {
+                "node": "propose_action", "requires_approval": False,
+                "terminal_state": "ABSTAIN", "stop_reason": "prompt_injection_detected",
+                "action_proposal": {"error": str(exc)},
+            }
+        if proposal is None:
+            return {"node": "propose_action", "requires_approval": False}
+        await self._save(state, artifact.model_copy(update={"action_proposal": proposal}))
+        return {
+            "node": "propose_action", "requires_approval": True,
+            "action_proposal": proposal.model_dump(mode="json"),
+        }
 
     @staticmethod
     def _route_action(state: DynamicState) -> str:
@@ -495,14 +534,17 @@ class DynamicInvestigationGraph:
         )
 
     async def _approval_gate(self, state: DynamicState) -> DynamicState:
-        """中断图执行等待人工批准，确保写操作不会由 Agent 自行推进。"""
+        """中断图执行等待人工批准；中断本身不产生审批事实或执行副作用。"""
         metrics.inc("dynamic_graph_interrupt", "approval")
+        proposal = ActionProposal.model_validate(state["action_proposal"])
         decision = interrupt({
             "kind": "approval_required",
             "thread_id": state["thread_id"],
-            "proposed_tool": state.get("diagnosis", {}).get("proposed_tool"),
+            "approval_id": None,
+            "proposal": proposal.model_dump(mode="json"),
+            "proposal_hash": proposal.proposal_hash or proposal.calculate_hash(),
         })
-        approved = bool(isinstance(decision, dict) and decision.get("approved"))
+        approved = bool(isinstance(decision, dict) and decision.get("decision") == "APPROVED")
         return {
             "node": "approval_gate",
             "approval": decision if isinstance(decision, dict) else {"approved": False},

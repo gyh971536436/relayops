@@ -2,8 +2,11 @@
 package domain
 
 import (
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"sort"
 	"time"
 )
 
@@ -213,15 +216,35 @@ type Approval struct {
 	UpdatedAt   time.Time  `json:"updated_at"`
 }
 
+// ActionProposal 是 Agent 生成、Core 审批的不可变动作快照。它不是执行授权，
+// proposal_hash 绑定了目标、参数、证据和过期时间，修改任一字段都必须生成新版本。
+type ActionProposal struct {
+	ProposalID      string          `json:"proposal_id"`
+	Version         int             `json:"version"`
+	ProposalHash    string          `json:"proposal_hash"`
+	ActionType      string          `json:"action_type"`
+	Target          string          `json:"target"`
+	Environment     string          `json:"environment"`
+	Parameters      json.RawMessage `json:"parameters"`
+	EvidenceIDs     []string        `json:"evidence_ids"`
+	ExpectedOutcome string          `json:"expected_outcome"`
+	RiskLevel       string          `json:"risk_level"`
+	Preconditions   []string        `json:"preconditions"`
+	RollbackPlan    string          `json:"rollback_plan"`
+	ExpiresAt       time.Time       `json:"expires_at"`
+}
+
 type Remediation struct {
-	ToolCall ToolCall `json:"tool_call"`
-	Approval Approval `json:"approval"`
+	ToolCall ToolCall       `json:"tool_call"`
+	Approval Approval       `json:"approval"`
+	Proposal ActionProposal `json:"proposal"`
 }
 
 type ApprovalDecisionInput struct {
-	Decision        string `json:"decision"`
-	ExpectedVersion int64  `json:"expected_version"`
-	Reason          string `json:"reason"`
+	Decision        string  `json:"decision"`
+	ExpectedVersion int64   `json:"expected_version"`
+	Reason          string  `json:"reason"`
+	ProposalHash    *string `json:"proposal_hash,omitempty"`
 }
 
 type ExecuteToolRequest struct {
@@ -236,6 +259,37 @@ type ExecuteToolResult struct {
 	Status      string          `json:"status"`
 	Replayed    bool            `json:"replayed"`
 	Output      json.RawMessage `json:"output"`
+}
+
+// CalculateActionProposalHash 对提案的业务字段做稳定哈希，审批和恢复都使用同一算法。
+func CalculateActionProposalHash(proposal ActionProposal) string {
+	evidenceIDs := append([]string(nil), proposal.EvidenceIDs...)
+	sort.Strings(evidenceIDs)
+	payload := map[string]any{
+		"proposal_id": proposal.ProposalID, "version": proposal.Version, "action_type": proposal.ActionType,
+		"target": proposal.Target, "environment": proposal.Environment, "parameters": proposal.Parameters,
+		"evidence_ids": evidenceIDs, "expected_outcome": proposal.ExpectedOutcome, "risk_level": proposal.RiskLevel,
+		"preconditions": proposal.Preconditions, "rollback_plan": proposal.RollbackPlan,
+		"expires_at": proposal.ExpiresAt.UTC().Format(time.RFC3339Nano),
+	}
+	encoded, _ := json.Marshal(payload)
+	sum := sha256.Sum256(encoded)
+	return fmt.Sprintf("%x", sum[:])
+}
+
+// ActionExecutionIdempotencyKey 将一个版本化提案映射为跨 Core/Executor 的稳定幂等键。
+func ActionExecutionIdempotencyKey(proposal ActionProposal) string {
+	sum := sha256.Sum256([]byte(fmt.Sprintf("%s|%d|%s|%s", proposal.ProposalID, proposal.Version, proposal.ActionType, proposal.Target)))
+	return fmt.Sprintf("proposal:%x", sum[:])
+}
+
+// NextActionProposal 生成修改参数后的新版本；旧版本哈希和审批永远不会被复用。
+func NextActionProposal(previous ActionProposal, parameters json.RawMessage) ActionProposal {
+	next := previous
+	next.Version++
+	next.Parameters = parameters
+	next.ProposalHash = CalculateActionProposalHash(next)
+	return next
 }
 
 var transitions = map[string]map[string]bool{

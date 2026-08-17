@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import hashlib
+import json
 from datetime import datetime, timezone
 from enum import StrEnum
 from typing import Any, Literal
@@ -260,7 +262,7 @@ class InvestigationControlState(BaseModel):
 
 
 class ActionProposal(BaseModel):
-    """高风险动作提案契约；阶段 0 只冻结字段，不改变执行链路。"""
+    """版本化动作提案；Agent 只能生成它，不能把它当成执行授权。"""
 
     proposal_id: UUID = Field(default_factory=uuid4)
     version: int = Field(default=1, ge=1, le=100)
@@ -275,6 +277,37 @@ class ActionProposal(BaseModel):
     rollback_plan: str = Field(default="", max_length=2_000)
     expires_at: datetime
     proposal_hash: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
+
+    def canonical_payload(self) -> dict[str, Any]:
+        """返回不包含可变哈希字段的规范化内容，作为审批绑定和审计依据。"""
+        return {
+            "proposal_id": str(self.proposal_id),
+            "version": self.version,
+            "action_type": self.action_type,
+            "target": self.target,
+            "environment": self.environment,
+            "parameters": self.parameters,
+            "evidence_ids": sorted(set(self.evidence_ids)),
+            "expected_outcome": self.expected_outcome,
+            "risk_level": self.risk_level,
+            "preconditions": self.preconditions,
+            "rollback_plan": self.rollback_plan,
+            "expires_at": self.expires_at.astimezone(timezone.utc).isoformat().replace("+00:00", "Z"),
+        }
+
+    def calculate_hash(self) -> str:
+        """计算稳定 SHA-256；排序键和紧凑 JSON 保证跨进程结果一致。"""
+        encoded = json.dumps(self.canonical_payload(), ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode()
+        return hashlib.sha256(encoded).hexdigest()
+
+    def with_hash(self) -> "ActionProposal":
+        """返回带规范哈希的副本，便于写入 Core 前做绑定。"""
+        return self.model_copy(update={"proposal_hash": self.calculate_hash()})
+
+    def is_expired(self, now: datetime | None = None) -> bool:
+        """判断提案是否已过期；统一按 UTC 比较，避免本地时区造成审批绕过。"""
+        current = (now or utcnow()).astimezone(timezone.utc)
+        return self.expires_at.astimezone(timezone.utc) <= current
 
 
 class InvestigationResult(BaseModel):
@@ -337,10 +370,15 @@ class StartVerificationRequest(BaseModel):
     trace_id: str | None = Field(default=None, pattern=r"^[0-9a-f]{32}$")
     task_id: UUID | None = None
     fencing_token: int = Field(default=0, ge=0)
+    verification_window_seconds: int = Field(default=30, ge=1, le=900)
 
 
 class VerificationResult(BaseModel):
     recovered: bool
+    command_succeeded: bool = True
+    state_converged: bool = False
+    slo_recovered: bool = False
+    verification_window_seconds: int = Field(default=0, ge=0)
     observed_version: str
     error_rate: float = Field(ge=0, le=1)
     request_count: int = Field(ge=0)
@@ -362,6 +400,7 @@ class StageState(BaseModel):
     shadow_context: ContextSnapshot | None = None
     compressed_context: ContextSnapshot | None = None
     compression_report: CompressionReport | None = None
+    action_proposal: ActionProposal | None = None
     tool_calls_used: int = 0
     token_usage: int = 0
     # graph_mode 标记本次调查由哪一种编排器产生；Core 只保存它用于恢复校验，

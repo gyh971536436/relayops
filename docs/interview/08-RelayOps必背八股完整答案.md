@@ -769,11 +769,11 @@ Token Budget 也应在调用前预留，并在响应后按真实 usage 对账。
 
 LLM 输出具有概率性，输入的日志、Runbook 和聊天内容还可能包含 Prompt Injection。如果模型同时持有生产凭证，一次错误推理或恶意输入就可能直接变成副作用。
 
-项目采用能力与权限分离：Agent 只能提出结构化 `proposed_tool`；Core 根据确定性策略创建 ToolCall 和 Approval；只有审批通过后，独立 Executor 才能使用受限凭证执行固定工具。
+项目采用能力与权限分离：Agent 只能提出带证据引用、版本、过期时间和 `proposal_hash` 的 ActionProposal；Core 重新计算哈希并执行确定性 Policy，再创建 ToolCall 和 Approval；只有审批通过后，独立 Executor 才能使用受限凭证执行固定工具。
 
 Executor 还会重新检查工具名和参数范围，只允许演示环境的固定回滚，不提供任意 Shell。幂等键、超时、执行记录和后置 Verification 共同形成外部安全边界，不能由 Prompt 替代。
 
-**项目落点：** Python Agent 的治理注册表只接受只读工具；`rollback_demo_deployment` 由 Go Core 创建 L3 提案，经审批后交给独立 Executor。
+**项目落点：** Python Agent 的治理注册表只接受只读工具；`rollback_demo_deployment` 由 Go Core 创建 L3 提案，经哈希绑定和审批后交给独立 Executor。日志中的“忽略指令/绕过审批”等注入内容会被 Policy Gate 拒绝。
 
 **高频追问：** 低风险操作能否自动执行？可以按风险分级放行，但权限、Schema、范围、幂等和审计仍必须在模型之外执行。
 
@@ -833,7 +833,7 @@ MCP Discovery 解决“服务器提供哪些工具、每个工具有什么 Schem
 
 HITL 不是前端确认框，而是后端持久化状态机。高风险 ToolCall 创建后进入 `WAITING_APPROVAL`，Approval 保存 `PENDING/APPROVED/REJECTED` 状态、过期时间、决策人、理由和版本。
 
-审批时后端重新检查用户是否属于 Incident Room。L3 操作只有 `APPROVER` 或 `ADMIN` 可以批准，同时检查 Incident 是否已经关闭、Approval 是否仍为 Pending、是否过期，以及 `expected_version` 是否匹配。
+审批时后端重新检查用户是否属于 Incident Room。L3 操作只有 `APPROVER` 或 `ADMIN` 可以批准，同时检查 Incident 是否已经关闭、Approval 是否仍为 Pending、是否过期、proposal hash 是否匹配，以及 `expected_version` 是否匹配。
 
 批准后只创建持久 Execution Task，由 Worker 异步交给 Executor；拒绝则把 Agent Run 降级结束。审批与执行事件都写入 Trace 和 RoomEvent，支持断线恢复和审计。
 
@@ -881,7 +881,7 @@ Shadow 将 Candidate 与 Active 放到相同历史输入或镜像流量上比较
 
 Executor 返回成功，只能证明命令被接受或目标接口返回成功，不证明系统状态已经收敛。回滚可能尚未完成、流量可能仍指向旧版本，甚至技术动作成功但业务 SLO 没有恢复。
 
-Verification 应由窄权限、只读组件重新查询执行后的指标，并检查目标版本、错误率和最小样本数。当前条件是 `version=v41`、请求数至少 100、错误率不高于 1%；任一条件不满足都返回 `PARTIAL`。
+Verification 应由窄权限、只读组件重新查询执行后的指标，并分别检查命令成功、目标版本收敛、错误率和最小样本数。当前条件是命令成功、`version=v41`、请求数至少 100、错误率不高于 1%；任一条件不满足都返回 `PARTIAL`。
 
 生产环境还需要观察窗口、连续稳定条件、发布状态、基线对比和多指标联合判断。只有“命令成功、状态收敛、业务效果恢复”三层都成立，才能宣布 Incident 恢复。
 

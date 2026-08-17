@@ -22,13 +22,21 @@ class RecoveryVerifier:
         error_rate = float(attributes.get("error_rate", attributes.get("after", 1.0)))
         version = str(attributes.get("version", "unknown"))
         request_count = int(attributes.get("requests", 0))
-        recovered = version == "v41" and request_count >= 100 and error_rate <= 0.01
+        command_succeeded = str(attributes.get("rollback_status", "SUCCEEDED")).upper() == "SUCCEEDED"
+        state_converged = version == "v41"
+        slo_recovered = request_count >= 100 and error_rate <= 0.01
+        recovered = command_succeeded and state_converged and slo_recovered
         summary = (
             f"Recovery verified: {version} served {request_count} requests at {error_rate:.1%} errors."
             if recovered else
             f"Recovery not yet verified: version={version}, requests={request_count}, error_rate={error_rate:.1%}."
         )
-        result = VerificationResult(recovered=recovered, observed_version=version, error_rate=error_rate, request_count=request_count, summary=summary)
+        result = VerificationResult(
+            recovered=recovered, command_succeeded=command_succeeded,
+            state_converged=state_converged, slo_recovered=slo_recovered,
+            verification_window_seconds=request.verification_window_seconds,
+            observed_version=version, error_rate=error_rate, request_count=request_count, summary=summary,
+        )
         event = StepEvent(
             step_key=f"verification.{request.tool_call_id}", agent_name="verification", step_type="VERIFICATION",
             status=RunStatus.SUCCEEDED if recovered else RunStatus.PARTIAL, summary=summary,

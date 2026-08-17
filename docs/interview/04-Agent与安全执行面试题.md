@@ -28,7 +28,7 @@
 - `Annotated[list, operator.add]` 合并并行结果，统一状态在节点之间传递。
 - 框架让流程结构、并行分支和结束条件可读。
 - 完全可以用 `asyncio.gather` 和自定义状态机实现；LangGraph 的价值在流程演进、持久化 Checkpoint、Interrupt 和可观测生态。
-- 当前代码只使用了图编排，尚未真正实现生产级持久 Checkpoint，不能夸大。
+- 当前 Durable Worker 默认使用共享 PostgreSQL Checkpoint；Legacy 图只作为离线回归基线，不能把两套路径长期在线双跑。
 
 **想听到的答案**：能说清框架替代方案和当前实际使用范围。
 
@@ -106,6 +106,8 @@
 - Core 管理审批状态和身份，Executor 才持有受限凭证。
 - Executor 只接受注册工具和固定参数策略，不支持任意 Shell。
 - L3 操作必须人工审批，执行过程留审计事件。
+- 提案带版本、规范化哈希、证据引用和过期时间；Core 审批时重新计算哈希，参数修改必须生成新版本。
+- LangGraph Interrupt 只表示暂停位置，恢复不能信任裸 `approved=true`；Approval 表才是审批事实。
 - 这是“能力与权限分离”：模型可建议，但不能成为授权边界。
 
 **想听到的答案**：不能只说“加一个 Prompt 禁止危险操作”；真正的安全边界必须在模型之外由确定性代码和权限系统执行。
@@ -121,6 +123,7 @@
 - `expected_version` 防止两名用户基于旧状态同时决策。
 - 决策、人员、理由和时间进入数据库及 RoomEvent，可审计和断线恢复。
 - 当前权限只到 Room 成员，生产应增加 Approver 角色、双人审批和职责分离。
+- 阶段 6 已补充固定 Policy Gate、Prompt Injection 拒绝和 proposal hash 绑定，审批通过后才创建唯一 ExecutionTask。
 
 **想听到的答案**：审批应是后端状态机、权限检查和审计链路，不是 UI 确认框。
 
@@ -134,7 +137,7 @@
 - Executor 用同一 key 序列化执行并缓存结果，重复调用返回 replay。
 - demo-order 在最终副作用处再次校验 key，在单进程生命周期内保护 rollback count。
 - 每一跳都可能出现“下游成功、上游没收到响应”，只在入口幂等不够。
-- 当前 Executor 和 demo-order 的去重记录都在内存，重启后会丢；Core 的 ToolCall 唯一键能够阻止重复提案，但生产仍要持久化最终执行记录并支持 reconciliation。
+- Executor 的演示账本可通过状态文件恢复，Core 以版本化 proposal hash 和 ExecutionTask 唯一键做前置幂等；超时进入 `UNKNOWN_OUTCOME`，先 Lookup 对账再决定重试。
 
 **想听到的答案**：幂等要放在最接近副作用的位置，同时中间层保留结果以改善可恢复性和响应一致性。
 
@@ -145,7 +148,7 @@
 **回答主线**：
 
 - Executor 返回 200 只表示命令被接受或回滚接口成功，不证明新版本已生效、流量已切换或 SLO 已恢复。
-- Verification Agent 只读查询执行后的指标，检查 version=v41、样本数 ≥100、5xx ≤1%。
+- Verification Agent 只读查询执行后的指标，分别记录命令成功、目标状态收敛和 SLO 恢复；只有 version=v41、样本数 ≥100、5xx ≤1% 且命令成功才判定 recovered。
 - 样本数门槛防止用极少请求得出错误结论。
 - 未满足条件返回 `PARTIAL`，不能提前宣布恢复。
 - 生产上应使用观察窗口、基线对比、多指标和连续稳定条件，而非单次采样。

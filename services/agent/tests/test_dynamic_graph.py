@@ -2,6 +2,8 @@
 
 from uuid import uuid4
 
+import pytest
+
 from app.dynamic_graph import DynamicInvestigationGraph
 from app.graph import InvestigationGraph
 from app.langgraph_checkpoint import SQLiteCheckpointSaver
@@ -143,6 +145,15 @@ async def test_primary_graph_interrupt_survives_process_restart_and_resumes_appr
     assert resumed.control["terminal_state"] == "APPROVED"
     assert resumed.control["approval"]["approval_id"] == "approval-1"
     await second_saver.close()
+
+
+async def test_primary_graph_rejects_approval_for_tampered_proposal(tmp_path) -> None:
+    saver = SQLiteCheckpointSaver(tmp_path / "approval-hash.sqlite3")
+    graph = DynamicInvestigationGraph(legacy(), saver)
+    paused = await graph.run(request(), mode="primary")
+    with pytest.raises(ValueError, match="proposal hash"):
+        await graph.resume(paused.thread_id, {"approval_id": "approval-1", "approved": True, "proposal_hash": "0" * 64})
+    await saver.close()
 
 
 async def test_primary_core_approval_mode_keeps_core_as_approval_authority(tmp_path) -> None:
