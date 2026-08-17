@@ -37,6 +37,8 @@ class ToolCall(BaseModel):
     tool_name: str
     arguments: dict[str, Any]
     agent_name: str
+    # 动态调查跨轮次去重；不参与业务参数校验，供 Harness/审计追踪。
+    dedupe_key: str | None = None
 
 
 class ToolInvocationResult(BaseModel):

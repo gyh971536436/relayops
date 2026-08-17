@@ -70,7 +70,8 @@ class Supervisor:
             required_evidence_types=manifest.required_evidence_types,
             completion_conditions=manifest.stop_conditions,
             rationale=rationale,
-            max_rounds=1,
+            # 动态图最多三轮；普通四阶段图只会执行第一轮，因此不会隐式开启重规划。
+            max_rounds=3,
             max_tool_calls=min(request.limits.max_tool_calls, manifest.max_tool_calls),
         )
 

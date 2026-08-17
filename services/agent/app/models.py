@@ -300,6 +300,7 @@ class Diagnosis(BaseModel):
     conflict_ids: list[str] = Field(default_factory=list)
     recommended_action: str
     limitations: list[str] = Field(default_factory=list)
+    abstain_reason: str | None = Field(default=None, max_length=512)
     proposed_tool: str | None = None
 
 

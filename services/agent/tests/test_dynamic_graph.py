@@ -68,10 +68,36 @@ async def test_gap_replan_is_bounded_by_rounds_and_tool_budget(tmp_path) -> None
     saver = SQLiteCheckpointSaver(tmp_path / "bounded.sqlite3")
     graph = DynamicInvestigationGraph(legacy(MissingDeploymentSource()), saver, max_rounds=2)
     result = await graph.run(request(max_calls=8), mode="shadow")
-    assert result.control["round"] == 2
+    # deployment 专家已经在第一轮被调用；补查不能重复相同参数，因此立即提前停止。
+    assert result.control["round"] == 1
     assert result.control["terminal_state"] == "ABSTAIN"
     assert result.artifact.diagnosis.confidence <= 0.5
+    assert result.artifact.diagnosis.abstain_reason == "no_specialist_for_missing_evidence"
     assert result.control["tool_calls_used"] <= 8
+    await saver.close()
+
+
+async def test_replan_only_adds_missing_specialist_and_collects_new_evidence(tmp_path) -> None:
+    saver = SQLiteCheckpointSaver(tmp_path / "replan.sqlite3")
+    investigation = legacy()
+    manifest = investigation.catalog.get("generic_investigation").model_copy(update={
+        "required_evidence_types": ["metric", "log", "topology"],
+        "allowed_tools": ["query_metrics", "query_logs", "query_topology"],
+        "max_tool_calls": 6,
+    })
+    investigation.catalog.manifests["generic_investigation"] = manifest
+    graph = DynamicInvestigationGraph(investigation, saver, max_rounds=3)
+    result = await graph.run(
+        StartRunRequest(incident=IncidentContext(
+            incident_id=uuid4(), room_id=uuid4(), title="latency anomaly",
+            severity="SEV2", service_name="order-service", environment="staging",
+        )),
+        mode="shadow",
+    )
+    assert result.control["round"] == 2
+    assert result.control["tool_calls_used"] == 3
+    assert any(item.source_type == "TOPOLOGY" for item in result.artifact.evidence)
+    assert len(result.control["called_tool_keys"]) == 3
     await saver.close()
 
 

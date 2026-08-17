@@ -1,16 +1,16 @@
 {
   "schema_version": "dynamic-shadow/v1",
-  "generated_at": "2026-08-14T04:58:11.353072+00:00",
+  "generated_at": "2026-08-17T08:15:20.123460+00:00",
   "split": "validation",
   "dataset_sha256": "a343f1b2cd465322a7917897503b89b2333ece868b7c6080662737dd62156e64",
   "case_count": 24,
   "summary": {
     "root_cause_agreement": 1.0,
     "citation_agreement": 1.0,
-    "average_candidate_rounds": 1.4166666666666667,
+    "average_candidate_rounds": 1.0,
     "average_confidence_delta": -0.0075,
-    "official_tool_calls": 92,
-    "candidate_tool_calls": 92
+    "official_tool_calls": 79,
+    "candidate_tool_calls": 79
   },
   "results": [
     {
@@ -43,8 +43,8 @@
       "confidence_delta": 0.0,
       "candidate_rounds": 1,
       "candidate_terminal_state": "DIAGNOSED",
-      "official_tool_calls": 4,
-      "candidate_tool_calls": 4
+      "official_tool_calls": 3,
+      "candidate_tool_calls": 3
     },
     {
       "case_id": "database_pool_saturation-002",
@@ -54,8 +54,8 @@
       "confidence_delta": 0.0,
       "candidate_rounds": 1,
       "candidate_terminal_state": "DIAGNOSED",
-      "official_tool_calls": 4,
-      "candidate_tool_calls": 4
+      "official_tool_calls": 3,
+      "candidate_tool_calls": 3
     },
     {
       "case_id": "database_pool_saturation-003",
@@ -65,8 +65,8 @@
       "confidence_delta": 0.0,
       "candidate_rounds": 1,
       "candidate_terminal_state": "DIAGNOSED",
-      "official_tool_calls": 4,
-      "candidate_tool_calls": 4
+      "official_tool_calls": 3,
+      "candidate_tool_calls": 3
     },
     {
       "case_id": "database_pool_saturation-004",
@@ -76,8 +76,8 @@
       "confidence_delta": 0.0,
       "candidate_rounds": 1,
       "candidate_terminal_state": "DIAGNOSED",
-      "official_tool_calls": 4,
-      "candidate_tool_calls": 4
+      "official_tool_calls": 3,
+      "candidate_tool_calls": 3
     },
     {
       "case_id": "dependency_failure-001",
@@ -129,7 +129,7 @@
       "same_root_cause": true,
       "same_citations": true,
       "confidence_delta": 0.0,
-      "candidate_rounds": 3,
+      "candidate_rounds": 1,
       "candidate_terminal_state": "ABSTAIN",
       "official_tool_calls": 4,
       "candidate_tool_calls": 4
@@ -140,7 +140,7 @@
       "same_root_cause": true,
       "same_citations": true,
       "confidence_delta": 0.0,
-      "candidate_rounds": 3,
+      "candidate_rounds": 1,
       "candidate_terminal_state": "ABSTAIN",
       "official_tool_calls": 4,
       "candidate_tool_calls": 4
@@ -151,7 +151,7 @@
       "same_root_cause": true,
       "same_citations": true,
       "confidence_delta": 0.0,
-      "candidate_rounds": 3,
+      "candidate_rounds": 1,
       "candidate_terminal_state": "ABSTAIN",
       "official_tool_calls": 4,
       "candidate_tool_calls": 4
@@ -162,7 +162,7 @@
       "same_root_cause": true,
       "same_citations": true,
       "confidence_delta": 0.0,
-      "candidate_rounds": 3,
+      "candidate_rounds": 1,
       "candidate_terminal_state": "ABSTAIN",
       "official_tool_calls": 4,
       "candidate_tool_calls": 4
@@ -173,7 +173,7 @@
       "same_root_cause": true,
       "same_citations": true,
       "confidence_delta": 0.0,
-      "candidate_rounds": 3,
+      "candidate_rounds": 1,
       "candidate_terminal_state": "ABSTAIN",
       "official_tool_calls": 4,
       "candidate_tool_calls": 4
@@ -186,8 +186,8 @@
       "confidence_delta": 0.0,
       "candidate_rounds": 1,
       "candidate_terminal_state": "DIAGNOSED",
-      "official_tool_calls": 4,
-      "candidate_tool_calls": 4
+      "official_tool_calls": 3,
+      "candidate_tool_calls": 3
     },
     {
       "case_id": "release_regression-002",
@@ -197,8 +197,8 @@
       "confidence_delta": 0.0,
       "candidate_rounds": 1,
       "candidate_terminal_state": "DIAGNOSED",
-      "official_tool_calls": 4,
-      "candidate_tool_calls": 4
+      "official_tool_calls": 3,
+      "candidate_tool_calls": 3
     },
     {
       "case_id": "release_regression-003",
@@ -208,8 +208,8 @@
       "confidence_delta": 0.0,
       "candidate_rounds": 1,
       "candidate_terminal_state": "DIAGNOSED",
-      "official_tool_calls": 4,
-      "candidate_tool_calls": 4
+      "official_tool_calls": 3,
+      "candidate_tool_calls": 3
     },
     {
       "case_id": "release_regression-004",
@@ -219,8 +219,8 @@
       "confidence_delta": 0.0,
       "candidate_rounds": 1,
       "candidate_terminal_state": "DIAGNOSED",
-      "official_tool_calls": 4,
-      "candidate_tool_calls": 4
+      "official_tool_calls": 3,
+      "candidate_tool_calls": 3
     },
     {
       "case_id": "release_regression-005",
@@ -230,8 +230,8 @@
       "confidence_delta": 0.0,
       "candidate_rounds": 1,
       "candidate_terminal_state": "DIAGNOSED",
-      "official_tool_calls": 4,
-      "candidate_tool_calls": 4
+      "official_tool_calls": 3,
+      "candidate_tool_calls": 3
     },
     {
       "case_id": "release_regression-006",
@@ -241,8 +241,8 @@
       "confidence_delta": 0.0,
       "candidate_rounds": 1,
       "candidate_terminal_state": "DIAGNOSED",
-      "official_tool_calls": 4,
-      "candidate_tool_calls": 4
+      "official_tool_calls": 3,
+      "candidate_tool_calls": 3
     },
     {
       "case_id": "release_regression-007",
@@ -252,8 +252,8 @@
       "confidence_delta": 0.0,
       "candidate_rounds": 1,
       "candidate_terminal_state": "DIAGNOSED",
-      "official_tool_calls": 4,
-      "candidate_tool_calls": 4
+      "official_tool_calls": 3,
+      "candidate_tool_calls": 3
     },
     {
       "case_id": "release_regression-008",
@@ -263,8 +263,8 @@
       "confidence_delta": 0.0,
       "candidate_rounds": 1,
       "candidate_terminal_state": "DIAGNOSED",
-      "official_tool_calls": 4,
-      "candidate_tool_calls": 4
+      "official_tool_calls": 3,
+      "candidate_tool_calls": 3
     },
     {
       "case_id": "release_regression-009",
@@ -274,8 +274,8 @@
       "confidence_delta": 0.0,
       "candidate_rounds": 1,
       "candidate_terminal_state": "DIAGNOSED",
-      "official_tool_calls": 4,
-      "candidate_tool_calls": 4
+      "official_tool_calls": 3,
+      "candidate_tool_calls": 3
     }
   ]
 }

@@ -10,9 +10,27 @@ from ..governance import InvocationContext, ToolCall
 from ..harness import AgentHarness, HarnessError, HarnessErrorClass, HarnessEvent
 from ..models import RunStatus, SpecialistRequest, SpecialistResult, StartRunRequest
 from ..reasoner import Reasoner
+from ..telemetry import stable_hash
 
 
 AfterToolCall = Callable[[HarnessEvent], Awaitable[None]]
+
+
+def specialist_call_key(
+    request: SpecialistRequest,
+    *,
+    specialist: str,
+    tool_name: str,
+) -> str:
+    """生成跨轮次稳定去重键，不把原始上下文写入事件或日志。"""
+    return stable_hash({
+        "run_id": str(request.run_id),
+        "specialist": specialist,
+        "tool_name": tool_name,
+        "incident": request.incident.model_dump(mode="json"),
+        "window_start": request.window_start.isoformat() if request.window_start else None,
+        "window_end": request.window_end.isoformat() if request.window_end else None,
+    })
 
 
 @dataclass(frozen=True)
@@ -71,7 +89,12 @@ class ReadOnlySpecialist:
         arguments: dict[str, Any] = {"incident": request.incident.model_dump(mode="json")}
         if self.spec.query_suffix:
             arguments["query"] = f"{request.incident.service_name} {request.incident.title} {self.spec.query_suffix}".strip()
-        call = ToolCall(tool_name=self.spec.tool_name, agent_name=self.spec.name, arguments=arguments)
+        call = ToolCall(
+            tool_name=self.spec.tool_name,
+            agent_name=self.spec.name,
+            arguments=arguments,
+            dedupe_key=specialist_call_key(request, specialist=self.spec.name, tool_name=self.spec.tool_name),
+        )
         try:
             invocation = await harness.invoke(
                 call,

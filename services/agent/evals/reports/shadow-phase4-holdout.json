@@ -1,16 +1,16 @@
 {
   "schema_version": "dynamic-shadow/v1",
-  "generated_at": "2026-08-14T04:58:12.643558+00:00",
+  "generated_at": "2026-08-17T08:15:19.325838+00:00",
   "split": "holdout",
   "dataset_sha256": "988ffdabeda676d1725e759423e457972a264de5bf0768d82676d5e4cf291b8d",
   "case_count": 6,
   "summary": {
     "root_cause_agreement": 1.0,
     "citation_agreement": 1.0,
-    "average_candidate_rounds": 1.6666666666666667,
+    "average_candidate_rounds": 1.0,
     "average_confidence_delta": -0.015,
-    "official_tool_calls": 23,
-    "candidate_tool_calls": 23
+    "official_tool_calls": 21,
+    "candidate_tool_calls": 21
   },
   "results": [
     {
@@ -32,8 +32,8 @@
       "confidence_delta": 0.0,
       "candidate_rounds": 1,
       "candidate_terminal_state": "DIAGNOSED",
-      "official_tool_calls": 4,
-      "candidate_tool_calls": 4
+      "official_tool_calls": 3,
+      "candidate_tool_calls": 3
     },
     {
       "case_id": "dependency_failure-005",
@@ -52,7 +52,7 @@
       "same_root_cause": true,
       "same_citations": true,
       "confidence_delta": 0.0,
-      "candidate_rounds": 3,
+      "candidate_rounds": 1,
       "candidate_terminal_state": "ABSTAIN",
       "official_tool_calls": 4,
       "candidate_tool_calls": 4
@@ -63,7 +63,7 @@
       "same_root_cause": true,
       "same_citations": true,
       "confidence_delta": 0.0,
-      "candidate_rounds": 3,
+      "candidate_rounds": 1,
       "candidate_terminal_state": "ABSTAIN",
       "official_tool_calls": 4,
       "candidate_tool_calls": 4
@@ -76,8 +76,8 @@
       "confidence_delta": 0.0,
       "candidate_rounds": 1,
       "candidate_terminal_state": "DIAGNOSED",
-      "official_tool_calls": 4,
-      "candidate_tool_calls": 4
+      "official_tool_calls": 3,
+      "candidate_tool_calls": 3
     }
   ]
 }

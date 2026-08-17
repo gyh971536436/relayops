@@ -158,7 +158,9 @@ class InvestigationGraph:
                 invocation = InvocationContext(
                     run_id=request.run_id, task_id=request.task_id, skill_id=manifest.id, skill_version=manifest.version,
                     allowed_tools=frozenset(manifest.allowed_tools), deadline_at=deadline,
-                    max_tool_calls=remaining_calls, token_budget=min(request.limits.token_budget, manifest.token_budget),
+                    max_tool_calls=remaining_calls,
+                    # StageState 会在动态补查轮次间累计消耗，不能给每一轮重新发满额 Token。
+                    token_budget=max(0, min(request.limits.token_budget, manifest.token_budget) - state.token_usage),
                     service_name=request.incident.service_name, environment=request.incident.environment,
                     trace_id=request.trace_id or str(request.run_id).replace("-", ""), stage="INVESTIGATE",
                 )

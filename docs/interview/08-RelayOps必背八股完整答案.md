@@ -749,13 +749,13 @@ Token Budget 也应在调用前预留，并在响应后按真实 usage 对账。
 
 **标准回答：**
 
-判断技术栈应以运行代码和配置路径为准。稳定的 `InvestigationGraph` 是项目自定义类，四阶段通过普通异步函数、`asyncio.gather` 和 `asyncio.timeout` 执行；同时 `DynamicInvestigationGraph` 已经包含 LangGraph 的图构建、节点、条件边、Checkpointer 和 Interrupt，但 Durable Worker 当前只把它作为 Shadow 候选路径。
+判断技术栈应以运行代码和配置路径为准。当前 Durable Worker 默认进入 LangGraph Primary，`DynamicInvestigationGraph` 负责 StateGraph、条件边、共享 Checkpointer、Interrupt 和最多三轮有界重规划；原 `InvestigationGraph` 作为稳定业务节点实现与离线 Legacy 回归基线保留。
 
-因此简历和面试中应描述为“自研 asyncio 稳定主路径 + LangGraph 动态调查 Shadow 验证”，不能扩大为“LangGraph 已经全面接管生产编排”。后续提升为 Primary 前仍需完成共享 Checkpoint、Lease/Fencing 和质量门禁。
+因此简历和面试中应描述为“LangGraph Primary + Legacy 离线回归基线”，并明确 LangGraph 只负责 AgentRun 内部状态，Core 仍持有 Lease/Fencing、业务状态和审批事实。不能扩大为“LangGraph 负责全部业务编排”。
 
 不用 LangGraph 并不表示架构能力较弱。自研编排让阶段、治理和持久任务边界更直接；如果未来需要复杂条件边、Interrupt、成熟 Checkpoint 生态或图可视化，再评估迁移 LangGraph 才合理。
 
-**项目落点：** 当前并行由 `asyncio.gather` 实现，阶段恢复由自研 Durable Worker、Lease 和 `AgentCheckpoint` 实现。
+**项目落点：** Specialist 并行和有界补查由 LangGraph 节点与 `asyncio.TaskGroup` 协同实现，阶段恢复由共享 Checkpointer、自研 Durable Worker、Lease 和 `AgentCheckpoint` 实现。
 
 **高频追问：** LangGraph 在项目中用在哪里？应回答：`dynamic_graph.py` 使用 StateGraph、条件路由、共享 PostgreSQL Checkpointer 和有界恢复做正式调查编排；Legacy GraphState 只作为离线回归基线，Core 仍负责业务状态、Fencing 和审批。
 
