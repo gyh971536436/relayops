@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import os
 import secrets
+import hashlib
 from datetime import datetime, timezone
 """本地 MCP 可观测性服务，暴露经过认证的只读证据工具。"""
 
@@ -67,8 +68,12 @@ def query_topology(incident: dict[str, Any]) -> list[dict[str, Any]]:
 @mcp.tool()
 def search_runbooks(incident: dict[str, Any], query: str) -> list[dict[str, Any]]:
     """搜索已审核的只读 Runbook，供调查图提出回滚建议前核对操作约束。"""
-    return [evidence("runbook:rb-order-rollback", "RUNBOOK", "Release regression rollback",
-        "Compare version labels and dominant errors before proposing rollback.", {"query": query})]
+    content = "Compare version labels and dominant errors before proposing rollback."
+    return [evidence("runbook:rb-order-rollback:v1:0", "RUNBOOK", "Release regression rollback",
+        content, {"query": query, "document_id": "rb-order-rollback", "chunk_id": "rb-order-rollback:v1:0",
+                  "version": "v1", "content_hash": hashlib.sha256(content.encode()).hexdigest(),
+                  "score_breakdown": {"lexical": 1.0, "vector": 0.0, "metadata": 1.0, "verified": 1.0, "recency": 1.0, "total": 1.0},
+                  "citation_text": content, "verified": True})]
 
 
 class InternalTokenMiddleware(BaseHTTPMiddleware):

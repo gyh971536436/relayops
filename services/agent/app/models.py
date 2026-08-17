@@ -26,6 +26,7 @@ class RunStatus(StrEnum):
 class IncidentContext(BaseModel):
     incident_id: UUID
     room_id: UUID
+    tenant_id: str = Field(default="default", min_length=1, max_length=128)
     title: str = Field(min_length=3, max_length=200)
     severity: str
     service_name: str

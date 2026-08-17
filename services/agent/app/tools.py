@@ -14,6 +14,13 @@ import httpx
 
 from .models import Evidence, IncidentContext, TopologyEdge
 from .governance import GovernedTools, ToolSpec
+from .knowledge import (
+    KnowledgeBackendUnavailable,
+    KnowledgeDocument,
+    KnowledgeRepository,
+    KnowledgeSearchRequest,
+    RetrievalWeights,
+)
 
 
 class ObservabilitySource(Protocol):
@@ -155,6 +162,10 @@ class Runbook:
     service: str
     environment: str
     content: str
+    tenant_id: str = "default"
+    version: str = "v1"
+    source_type: str = "RUNBOOK"
+    verified: bool = True
 
 
 RUNBOOKS = [
@@ -186,31 +197,96 @@ def _cosine(left: list[float], right: list[float]) -> float:
 
 
 class RunbookSearch:
-    """离线混合检索：词法重叠加确定性哈希向量。"""
+    """Runbook 检索门面：优先 PostgreSQL Hybrid，失败时回退到本地已审核知识。"""
 
-    def __init__(self, documents: list[Runbook] | None = None) -> None:
-        """加载内置或注入的 Runbook 文档，供调查阶段检索处置手册。"""
+    def __init__(
+        self,
+        documents: list[Runbook] | None = None,
+        *,
+        repository: KnowledgeRepository | None = None,
+        weights: RetrievalWeights | None = None,
+    ) -> None:
+        """加载内置知识或注入 PostgreSQL Repository，保持离线演示不依赖数据库。"""
         self.documents = documents or RUNBOOKS
+        self.repository = repository
+        self.weights = weights or RetrievalWeights()
 
     async def search(self, incident: IncidentContext, query: str, limit: int = 2) -> list[Evidence]:
-        """按服务过滤后做词法+向量混合排序，返回最相关的 Runbook 证据。"""
+        """按权限和元数据过滤后做混合排序；向量后端不可用时降级为本地词法检索。"""
+        if self.repository is not None:
+            try:
+                results = await self.repository.search(KnowledgeSearchRequest(
+                    tenant_id=incident.tenant_id,
+                    service_name=incident.service_name,
+                    environment=incident.environment,
+                    query=query,
+                    incident_type=incident.fault_type,
+                    verified_only=True,
+                    limit=limit,
+                    weights=self.weights,
+                ))
+                return [Evidence(
+                    evidence_id=f"runbook:{item.chunk_id}",
+                    source_type="RUNBOOK",
+                    source=item.source_uri or f"knowledge://{item.document_id}/{item.version}/{item.chunk_id}",
+                    title=item.title,
+                    content=item.content,
+                    observed_at=item.updated_at,
+                    attributes={
+                        "document_id": item.document_id,
+                        "chunk_id": item.chunk_id,
+                        "version": item.version,
+                        "content_hash": item.content_hash,
+                        "source_type": item.source_type,
+                        "service": item.service_name,
+                        "environment": item.environment,
+                        "verified": item.verified,
+                        "score": item.score,
+                        "score_breakdown": item.score_breakdown.model_dump(mode="json"),
+                        "citation_text": item.content[:512],
+                        "claim_key": f"runbook:{item.chunk_id}",
+                        "claim_value": item.content[:512],
+                    },
+                ) for item in results]
+            except KnowledgeBackendUnavailable:
+                # 知识库不可用不能阻塞调查；本地内容仍必须经过相同服务/环境/verified 过滤。
+                pass
         query_terms = Counter(_tokens(query))
         query_vector = _vector(query)
-        ranked: list[tuple[float, Runbook]] = []
+        ranked: list[tuple[float, float, float, float, Runbook]] = []
         for doc in self.documents:
-            if doc.service != incident.service_name:
+            if doc.tenant_id != incident.tenant_id or doc.service != incident.service_name or doc.environment != incident.environment or not doc.verified:
                 continue
             doc_terms = Counter(_tokens(doc.title + " " + doc.content))
             lexical = sum(min(count, doc_terms[token]) for token, count in query_terms.items()) / max(1, sum(query_terms.values()))
             semantic = _cosine(query_vector, _vector(doc.title + " " + doc.content))
             environment_boost = 0.1 if doc.environment == incident.environment else 0.0
-            ranked.append((0.55 * lexical + 0.35 * semantic + environment_boost, doc))
+            total = (self.weights.lexical * lexical + self.weights.vector * semantic
+                     + self.weights.metadata * environment_boost + self.weights.verified
+                     + self.weights.recency * 1.0)
+            ranked.append((total, lexical, semantic, environment_boost, doc))
         ranked.sort(key=lambda item: item[0], reverse=True)
         return [Evidence(
-            evidence_id=f"runbook:{doc.doc_id}", source_type="RUNBOOK", source=f"runbook://{doc.doc_id}",
+            evidence_id=f"runbook:{doc.doc_id}:{doc.version}", source_type="RUNBOOK", source=f"runbook://{doc.doc_id}/{doc.version}",
             title=doc.title, content=doc.content,
-            observed_at=datetime.now(timezone.utc), attributes={"hybrid_score": round(score, 4), "service": doc.service},
-        ) for score, doc in ranked[:limit]]
+            observed_at=datetime.now(timezone.utc), attributes={
+                "document_id": doc.doc_id, "chunk_id": f"{doc.doc_id}:{doc.version}:0",
+                "version": doc.version, "content_hash": hashlib.sha256(doc.content.encode()).hexdigest(),
+                "source_type": doc.source_type, "hybrid_score": round(score, 4),
+                "score_breakdown": {"lexical": round(lexical, 4), "vector": round(semantic, 4),
+                                    "metadata": round(environment_boost, 4), "verified": 1.0, "recency": 1.0,
+                                    "total": round(score, 4)},
+                "service": doc.service, "environment": doc.environment, "verified": doc.verified,
+                "citation_text": doc.content[:512], "claim_key": f"runbook:{doc.doc_id}:{doc.version}",
+                "claim_value": doc.content[:512],
+            },
+        ) for score, lexical, semantic, environment_boost, doc in ranked[:limit]]
+
+    async def ingest(self, document: KnowledgeDocument) -> None:
+        """通过 Repository 幂等导入文档；本地 Fixture 不接受隐式写入。"""
+        if self.repository is None:
+            raise KnowledgeBackendUnavailable("runbook repository is not configured")
+        await self.repository.upsert_document(document)
 
 
 class ToolRegistry:

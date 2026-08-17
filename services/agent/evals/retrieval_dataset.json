@@ -1,0 +1,77 @@
+{
+  "documents": [
+    {
+      "tenant_id": "default",
+      "document_id": "rb-release-v42",
+      "version": "v3",
+      "source_type": "RUNBOOK",
+      "service_name": "order-service",
+      "environment": "staging",
+      "incident_type": "release_regression",
+      "title": "Order service release regression",
+      "content": "When 5xx begins after v42 rollout, compare version labels and dominant errors. Roll traffic back to v41 only after the change is verified, then observe error rate for five minutes.",
+      "source_uri": "wiki://runbooks/order-release",
+      "verified": true
+    },
+    {
+      "tenant_id": "default",
+      "document_id": "rb-db-pool",
+      "version": "v2",
+      "source_type": "RUNBOOK",
+      "service_name": "order-service",
+      "environment": "production",
+      "incident_type": "database_pool_saturation",
+      "title": "Database connection pool saturation",
+      "content": "Check connection wait time, active sessions and slow queries. Do not roll back unless pool saturation aligns with a version change.",
+      "source_uri": "wiki://runbooks/db-pool",
+      "verified": true
+    },
+    {
+      "tenant_id": "default",
+      "document_id": "rb-dependency",
+      "version": "v1",
+      "source_type": "RUNBOOK",
+      "service_name": "order-service",
+      "environment": "staging",
+      "incident_type": "dependency_failure",
+      "title": "Downstream dependency timeout",
+      "content": "Identify the failing downstream service from traces, check timeout and error rate, then use the dependency owner escalation path.",
+      "source_uri": "wiki://runbooks/dependency",
+      "verified": true
+    },
+    {
+      "tenant_id": "tenant-b",
+      "document_id": "rb-private",
+      "version": "v1",
+      "source_type": "RUNBOOK",
+      "service_name": "order-service",
+      "environment": "staging",
+      "incident_type": "release_regression",
+      "title": "Private tenant release procedure",
+      "content": "Tenant-specific release rollback procedure and contact information.",
+      "source_uri": "wiki://private/rollback",
+      "verified": true
+    },
+    {
+      "tenant_id": "default",
+      "document_id": "rb-region",
+      "version": "v4",
+      "source_type": "RUNBOOK",
+      "service_name": "order-service",
+      "environment": "staging",
+      "incident_type": "release_regression",
+      "title": "Unsupported checkout region",
+      "content": "For unsupported region or currency errors, validate region normalization and configuration before changing shared regional data.",
+      "source_uri": "wiki://runbooks/region",
+      "verified": true
+    }
+  ],
+  "cases": [
+    {"case_id": "validation-release", "split": "validation", "tenant_id": "default", "service_name": "order-service", "environment": "staging", "incident_type": "release_regression", "query": "v42 rollout 5xx version rollback", "expected_documents": ["rb-release-v42"]},
+    {"case_id": "validation-db", "split": "validation", "tenant_id": "default", "service_name": "order-service", "environment": "production", "incident_type": "database_pool_saturation", "query": "connection pool wait active sessions", "expected_documents": ["rb-db-pool"]},
+    {"case_id": "validation-dependency", "split": "validation", "tenant_id": "default", "service_name": "order-service", "environment": "staging", "incident_type": "dependency_failure", "query": "downstream timeout trace error rate", "expected_documents": ["rb-dependency"]},
+    {"case_id": "validation-tenant", "split": "validation", "tenant_id": "default", "service_name": "order-service", "environment": "staging", "incident_type": "release_regression", "query": "tenant release rollback", "expected_documents": ["rb-release-v42", "rb-region"]},
+    {"case_id": "holdout-region", "split": "holdout", "tenant_id": "default", "service_name": "order-service", "environment": "staging", "incident_type": "release_regression", "query": "unsupported currency region normalization", "expected_documents": ["rb-region"]},
+    {"case_id": "holdout-dependency", "split": "holdout", "tenant_id": "default", "service_name": "order-service", "environment": "staging", "incident_type": "dependency_failure", "query": "dependency owner escalation", "expected_documents": ["rb-dependency"]}
+  ]
+}

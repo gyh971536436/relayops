@@ -6,9 +6,9 @@
 
 ## 必须主动声明的项目边界
 
-- 当前稳定主路径采用自研 Python asyncio 分阶段编排；动态调查候选路径已经使用 LangGraph StateGraph，但仍以 Shadow 模式运行，尚未替换稳定主路径。
+- 当前 Durable Worker 默认使用 LangGraph Primary；Legacy asyncio 图仅作为离线回归基线，动态图支持最多三轮有界补查和 Abstain。
 - 当前默认使用 deterministic reasoner，固定 Fixture 的评测结果不代表线上模型效果。
-- Runbook 检索是轻量离线检索，不是完整的生产级 RAG。
+- Runbook 已接入 PostgreSQL + pgvector Hybrid Retrieval、FTS 降级和权限前置过滤；默认离线 embedding 仍是确定性哈希向量，不能夸大为生产级语义模型效果。
 - 当前评测 baseline 用于系统回归，不是线上模型效果。
 - 当前是 Docker 演示环境，不能宣称已经过生产环境验证。
 - 已实现 Kafka Consumer/Inbox/读模型闭环；真实多分区故障演练、DLQ 人工重放和 Consumer Lag 告警仍待补齐。
@@ -733,13 +733,13 @@ Token Budget 也应在调用前预留，并在响应后按真实 usage 对账。
 
 **标准回答：**
 
-当前属于轻量离线检索，而不是完整的生产 RAG。它对内存中的少量 Runbook 计算词法重叠、确定性哈希向量余弦分数和 environment boost，再返回带来源 ID 的 Evidence。
+当前属于可落地的第一版 Hybrid RAG，而不是大规模生产 RAG。知识文档按 tenant/service/environment/version 切分为 Chunk，PostgreSQL 负责 FTS 和元数据过滤，pgvector 负责向量相似度；离线 embedding 使用确定性哈希向量以保证测试可复现。
 
-这一实现验证了“检索、证据化、聚合、引用诊断”的接口闭环，并保证测试可复现。但它没有真实 embedding、文档解析与 Chunk Pipeline、增量索引、ACL、rerank，也没有面向大规模语料的召回和延迟验证。
+每条结果都带 document/chunk ID、版本、内容哈希、分数分解和引用文本，Runbook Agent 没有匹配时返回知识缺失而不是编造。当前仍缺少真实 embedding 服务、增量异步索引和大规模延迟验证。
 
-生产演进可以先使用 PostgreSQL/pgvector，补齐文档版本、Chunk、混合召回、权限过滤、rerank 和 Recall@K/MRR 评测。只有规模、延迟或隔离需求证明必要时，再引入专用向量数据库。
+生产演进可以替换 embedding provider、增加增量索引和 rerank；只有规模、延迟或隔离需求证明必要时，再引入专用向量数据库。
 
-**项目落点：** `RunbookSearch` 使用内存 `RUNBOOKS`、词法分数、64 维哈希向量和环境加权，默认仅返回前两个结果。
+**项目落点：** `PostgresKnowledgeRepository` 执行 pgvector/FTS 混合检索，`RunbookSearch` 负责将结果转成可引用 Evidence；没有配置数据库时才使用已审核的本地 Fixture。
 
 **高频追问：** 为什么不直接使用向量数据库？当前数据量没有证明额外基础设施的收益，先验证契约和闭环更合适。
 

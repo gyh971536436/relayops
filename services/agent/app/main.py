@@ -18,6 +18,7 @@ from .repository import MemoryRunRepository
 from .reasoner import DeterministicReasoner, OpenAIReasoner
 from .runtime import AgentRuntime
 from .tools import FixtureObservabilitySource, HTTPObservabilitySource, RunbookSearch, ToolRegistry
+from .knowledge import PostgresKnowledgeRepository
 from .mcp_transport import MCPObservabilityAdapter, StreamableHTTPMCPClient, build_mcp_tools
 from .verification import RecoveryVerifier
 from .stage_runner import DurableStageRunner, resolve_graph_mode
@@ -33,7 +34,15 @@ def create_app(*, runtime: AgentRuntime | None = None, worker: AgentWorker | Non
     mode = os.getenv("AGENT_OBSERVABILITY_MODE", "fixture")
     source = HTTPObservabilitySource(os.getenv("DEMO_ORDER_BASE_URL", "http://localhost:8090")) if mode == "http" else FixtureObservabilitySource()
     reasoner = OpenAIReasoner(os.getenv("OPENAI_MODEL", "")) if os.getenv("AGENT_REASONER_MODE") == "openai" else DeterministicReasoner()
-    registry = ToolRegistry(source, RunbookSearch())
+    knowledge_repository = None
+    knowledge_dsn = os.getenv("KNOWLEDGE_DATABASE_URL") or os.getenv("DATABASE_URL")
+    if os.getenv("KNOWLEDGE_RAG_ENABLED", "false").lower() in {"1", "true", "yes"} and knowledge_dsn:
+        knowledge_repository = PostgresKnowledgeRepository(
+            knowledge_dsn,
+            min_size=max(1, int(os.getenv("KNOWLEDGE_DB_MIN_CONNS", "1"))),
+            max_size=max(1, int(os.getenv("KNOWLEDGE_DB_MAX_CONNS", "4"))),
+        )
+    registry = ToolRegistry(source, RunbookSearch(repository=knowledge_repository))
     transport = os.getenv("AGENT_TOOL_TRANSPORT", "internal").lower()
     if transport == "mcp":
         allowed_servers = {item.strip() for item in os.getenv("MCP_ALLOWED_SERVERS", "observability").split(",") if item.strip()}
@@ -117,6 +126,8 @@ def create_app(*, runtime: AgentRuntime | None = None, worker: AgentWorker | Non
             close_source = getattr(source, "close", None)
             if close_source is not None:
                 await close_source()
+            if knowledge_repository is not None:
+                await knowledge_repository.close()
 
     app = FastAPI(title="RelayOps Agent Runtime", version="0.2.0", lifespan=lifespan)
     app.state.runtime = runtime

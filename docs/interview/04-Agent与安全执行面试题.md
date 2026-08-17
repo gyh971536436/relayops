@@ -71,10 +71,10 @@
 
 **回答主线**：
 
-- 当前是轻量离线混合检索：词法重叠 + 确定性哈希向量余弦分数 + environment boost。
-- 文档在内存中，数据量很小，没有真实 embedding、Chunk Pipeline、权限过滤和增量索引。
-- 它验证了“检索 → Evidence → 带引用诊断”的接口和闭环，但不能代表生产检索质量。
-- 下一步才是文档解析、Chunk 版本、embedding、pgvector、混合召回、rerank、ACL 和离线 Recall@K/MRR 评测。
+- 阶段 5 已实现版本化文档/Chunk、PostgreSQL + pgvector Hybrid Retrieval 和 PostgreSQL FTS 降级。
+- 检索前按 tenant、service、environment、verified 和 source 权限过滤；结果携带 Chunk、版本、内容哈希、分数分解和 Citation。
+- 为了保持离线评测可复现，当前默认 embedding 仍是 64 维确定性哈希向量，不应宣称等同于真实模型 embedding。
+- 已增加 Precision@K、Recall@K、MRR 和 Citation Accuracy 评测；真实 embedding、增量索引和更大规模延迟验证仍是后续工作。
 
 **想听到的答案**：准确描述已实现边界，并能给出从 Demo 到生产的可执行演进路径。
 
