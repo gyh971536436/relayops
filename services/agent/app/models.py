@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 from enum import StrEnum
-from typing import Any
+from typing import Any, Literal
 from uuid import UUID, uuid4
 
 from pydantic import BaseModel, Field
@@ -170,6 +170,95 @@ class SkillSelection(BaseModel):
     manifest_sha256: str
     reason: str
     confidence: float = Field(ge=0, le=1)
+
+
+class SupervisorPlan(BaseModel):
+    """阶段 0 冻结的 Supervisor 计划契约；暂不替换现有固定调查图。"""
+
+    plan_id: str = Field(min_length=1, max_length=128)
+    skill_id: str = Field(min_length=1, max_length=128)
+    skill_version: str = Field(min_length=1, max_length=64)
+    hypotheses: list[str] = Field(default_factory=list, max_length=16)
+    selected_specialists: list[str] = Field(default_factory=list, max_length=16)
+    required_evidence_types: list[str] = Field(default_factory=list, max_length=32)
+    completion_conditions: list[str] = Field(default_factory=list, max_length=32)
+    rationale: str = Field(default="", max_length=2_000)
+    max_rounds: int = Field(default=1, ge=1, le=10)
+    max_tool_calls: int = Field(default=12, ge=1, le=50)
+    created_at: datetime = Field(default_factory=utcnow)
+
+
+class SpecialistRequest(BaseModel):
+    """专家子图输入契约；字段保持独立，避免传递完整对话历史。"""
+
+    run_id: UUID
+    incident: IncidentContext
+    hypothesis_ids: list[str] = Field(default_factory=list, max_length=16)
+    evidence_requirements: list[str] = Field(default_factory=list, max_length=32)
+    allowed_tools: list[str] = Field(default_factory=list, max_length=32)
+    window_start: datetime | None = None
+    window_end: datetime | None = None
+    deadline_at: datetime
+    tool_budget: int = Field(default=4, ge=0, le=50)
+    token_budget: int = Field(default=4_000, ge=0, le=100_000)
+    attempt: int = Field(default=1, ge=1, le=10)
+    trace_id: str | None = Field(default=None, pattern=r"^[0-9a-f]{32}$")
+
+
+class SpecialistResult(BaseModel):
+    """专家子图输出契约；证据必须通过统一 Evidence Schema 返回。"""
+
+    agent_name: str = Field(min_length=1, max_length=128)
+    agent_version: str = Field(default="v1", min_length=1, max_length=64)
+    status: RunStatus = RunStatus.SUCCEEDED
+    summary: str = Field(default="", max_length=4_000)
+    evidence: list[Evidence] = Field(default_factory=list, max_length=64)
+    missing_evidence: list[str] = Field(default_factory=list, max_length=32)
+    conflicts: list[EvidenceConflict] = Field(default_factory=list, max_length=32)
+    tool_invocation_ids: list[str] = Field(default_factory=list, max_length=64)
+    tool_calls_used: int = Field(default=0, ge=0, le=50)
+    token_usage: int = Field(default=0, ge=0, le=100_000)
+    latency_ms: int = Field(default=0, ge=0, le=3_600_000)
+    error_code: str | None = Field(default=None, max_length=128)
+
+
+class InvestigationControlState(BaseModel):
+    """LangGraph 控制面状态；不保存大段原始日志和业务事实。"""
+
+    thread_id: str = Field(min_length=1, max_length=128)
+    graph_version: str = Field(min_length=1, max_length=128)
+    mode: Literal["legacy", "langgraph"] = "langgraph"
+    node: str = Field(default="start", min_length=1, max_length=128)
+    round: int = Field(default=0, ge=0, le=10)
+    max_rounds: int = Field(default=3, ge=1, le=10)
+    tool_calls_used: int = Field(default=0, ge=0, le=50)
+    token_usage: int = Field(default=0, ge=0, le=100_000)
+    deadline_at: datetime | None = None
+    selected_specialists: list[str] = Field(default_factory=list, max_length=16)
+    evidence_ids: list[str] = Field(default_factory=list, max_length=1_000)
+    conflict_ids: list[str] = Field(default_factory=list, max_length=128)
+    missing_evidence: list[str] = Field(default_factory=list, max_length=64)
+    checkpoint_id: str | None = Field(default=None, max_length=256)
+    terminal_state: str = Field(default="RUNNING", min_length=1, max_length=64)
+    stop_reason: str | None = Field(default=None, max_length=512)
+
+
+class ActionProposal(BaseModel):
+    """高风险动作提案契约；阶段 0 只冻结字段，不改变执行链路。"""
+
+    proposal_id: UUID = Field(default_factory=uuid4)
+    version: int = Field(default=1, ge=1, le=100)
+    action_type: str = Field(min_length=1, max_length=128)
+    target: str = Field(min_length=1, max_length=256)
+    environment: str = Field(min_length=1, max_length=64)
+    parameters: dict[str, Any] = Field(default_factory=dict)
+    evidence_ids: list[str] = Field(default_factory=list, max_length=64)
+    expected_outcome: str = Field(default="", max_length=2_000)
+    risk_level: Literal["LOW", "MEDIUM", "HIGH", "CRITICAL"] = "HIGH"
+    preconditions: list[str] = Field(default_factory=list, max_length=32)
+    rollback_plan: str = Field(default="", max_length=2_000)
+    expires_at: datetime
+    proposal_hash: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
 
 
 class InvestigationResult(BaseModel):

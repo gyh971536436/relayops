@@ -38,7 +38,7 @@ RelayOps 最适合深挖的方向是：
 
 ## 1. 当前基线与目标架构
 
-当前已经具备 `InvestigationGraph`、Coordinator、Metrics/Logs/Deploy/Runbook Specialist、Evidence Aggregator、Skill Catalog、Tool Governance、DurableStageRunner、Verification Agent 和 Evaluation Harness。当前主流程是自研 `GraphState + asyncio` 阶段编排，不能在面试中误称为已经使用 LangGraph `StateGraph`。
+当前已经具备 `InvestigationGraph`、Coordinator、Metrics/Logs/Deploy/Runbook Specialist、Evidence Aggregator、Skill Catalog、Tool Governance、DurableStageRunner、Verification Agent 和 Evaluation Harness。稳定主流程是自研 `GraphState + asyncio` 阶段编排；`DynamicInvestigationGraph` 已使用 LangGraph `StateGraph` 实现动态调查、Checkpoint 和 Interrupt，但当前仍是 Shadow 候选路径，面试中应准确区分两者。
 
 目标架构：
 

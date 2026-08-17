@@ -6,7 +6,7 @@
 
 ## 必须主动声明的项目边界
 
-- 当前采用自研 Python asyncio 分阶段编排，而非 LangGraph。
+- 当前稳定主路径采用自研 Python asyncio 分阶段编排；动态调查候选路径已经使用 LangGraph StateGraph，但仍以 Shadow 模式运行，尚未替换稳定主路径。
 - 当前默认使用 deterministic reasoner，固定 Fixture 的评测结果不代表线上模型效果。
 - Runbook 检索是轻量离线检索，不是完整的生产级 RAG。
 - 当前评测 baseline 用于系统回归，不是线上模型效果。
@@ -663,7 +663,7 @@ WebSocket Ping/Pong 是协议层控制帧。服务端定期发 Ping，客户端�
 
 **高频追问：** 为什么聚合和诊断要分开？因为证据校验、去重和冲突检测应由确定性逻辑完成，不能依赖模型自行判断输入是否合法。
 
-**避免踩坑：** 不要把这四阶段说成 LangGraph 节点；当前运行代码是自研 asyncio 阶段编排。
+**避免踩坑：** 稳定四阶段路径来自自研 asyncio 编排；`dynamic_graph.py` 中的候选路径才是 LangGraph StateGraph。面试时要说明两条路径的职责和迁移阶段。
 
 ### 35. 单个 Specialist 部分失败时如何处理？
 
@@ -745,19 +745,19 @@ Token Budget 也应在调用前预留，并在响应后按真实 usage 对账。
 
 **避免踩坑：** 不要将哈希向量称为真实语义 embedding，也不要声称当前实现具有生产级 RAG 召回质量。
 
-### 40. 为什么当前项目不能写“使用 LangGraph 编排”？
+### 40. 为什么当前项目不能简单写成“LangGraph 已经替换全部编排”？
 
 **标准回答：**
 
-判断技术栈应以运行代码和依赖为准。当前 `InvestigationGraph` 是项目自定义类，四阶段通过普通异步函数、`asyncio.gather` 和 `asyncio.timeout` 执行，代码中没有 LangGraph 的图构建、节点、边或状态注解。
+判断技术栈应以运行代码和配置路径为准。稳定的 `InvestigationGraph` 是项目自定义类，四阶段通过普通异步函数、`asyncio.gather` 和 `asyncio.timeout` 执行；同时 `DynamicInvestigationGraph` 已经包含 LangGraph 的图构建、节点、条件边、Checkpointer 和 Interrupt，但 Durable Worker 当前只把它作为 Shadow 候选路径。
 
-因此简历和面试中应描述为“自研 Python asyncio 分阶段编排”，而不是 LangGraph。仓库 README 和旧版 `docs/interview/04` 中仍有 LangGraph 表述，这与当前实现不一致，属于文档滞后，不能据此扩大实际技术使用范围。
+因此简历和面试中应描述为“自研 asyncio 稳定主路径 + LangGraph 动态调查 Shadow 验证”，不能扩大为“LangGraph 已经全面接管生产编排”。后续提升为 Primary 前仍需完成共享 Checkpoint、Lease/Fencing 和质量门禁。
 
 不用 LangGraph 并不表示架构能力较弱。自研编排让阶段、治理和持久任务边界更直接；如果未来需要复杂条件边、Interrupt、成熟 Checkpoint 生态或图可视化，再评估迁移 LangGraph 才合理。
 
 **项目落点：** 当前并行由 `asyncio.gather` 实现，阶段恢复由自研 Durable Worker、Lease 和 `AgentCheckpoint` 实现。
 
-**高频追问：** 以前是否用过 LangGraph？只能按可核验事实回答；当前仓库运行实现不能作为“已使用 LangGraph”的证据。
+**高频追问：** LangGraph 在项目中用在哪里？应回答：`dynamic_graph.py` 使用 StateGraph、条件路由、SQLite Checkpointer 和 Interrupt 做动态调查候选验证；稳定业务结果仍由自研 GraphState 路径产生。
 
 **避免踩坑：** 不要照读 README 或旧面试文档中的 LangGraph 描述，也不要虚构框架 API、CheckpointSaver 或 Interrupt 使用经验。
 
