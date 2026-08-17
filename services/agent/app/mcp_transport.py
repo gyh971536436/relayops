@@ -13,7 +13,7 @@ from .models import Evidence
 from .tools import ToolRegistry, build_governed_tools
 
 
-READ_ONLY_TOOLS = frozenset({"query_metrics", "query_logs", "query_deployments", "search_runbooks"})
+READ_ONLY_TOOLS = frozenset({"query_metrics", "query_logs", "query_deployments", "query_topology", "search_runbooks"})
 
 
 class MCPProtocol(Protocol):

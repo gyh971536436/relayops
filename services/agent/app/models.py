@@ -79,6 +79,18 @@ class Evidence(BaseModel):
     contradicts: list[str] = Field(default_factory=list)
 
 
+class TopologyEdge(BaseModel):
+    """拓扑专家返回的只读调用边，最终会转换为可引用 Evidence。"""
+
+    source_service: str = Field(min_length=1, max_length=128)
+    target_service: str = Field(min_length=1, max_length=128)
+    relation: str = Field(default="calls", min_length=1, max_length=64)
+    symptom: str = Field(default="", max_length=512)
+    latency_ms: float | None = Field(default=None, ge=0)
+    error_rate: float | None = Field(default=None, ge=0, le=1)
+    observed_at: datetime = Field(default_factory=utcnow)
+
+
 class EvidenceConflict(BaseModel):
     conflict_key: str
     evidence_ids: list[str]
@@ -173,13 +185,14 @@ class SkillSelection(BaseModel):
 
 
 class SupervisorPlan(BaseModel):
-    """阶段 0 冻结的 Supervisor 计划契约；暂不替换现有固定调查图。"""
+    """Supervisor 的结构化调度计划，专家只通过该契约交换信息。"""
 
     plan_id: str = Field(min_length=1, max_length=128)
     skill_id: str = Field(min_length=1, max_length=128)
     skill_version: str = Field(min_length=1, max_length=64)
     hypotheses: list[str] = Field(default_factory=list, max_length=16)
     selected_specialists: list[str] = Field(default_factory=list, max_length=16)
+    specialist_tools: dict[str, str] = Field(default_factory=dict)
     required_evidence_types: list[str] = Field(default_factory=list, max_length=32)
     completion_conditions: list[str] = Field(default_factory=list, max_length=32)
     rationale: str = Field(default="", max_length=2_000)
@@ -203,6 +216,7 @@ class SpecialistRequest(BaseModel):
     token_budget: int = Field(default=4_000, ge=0, le=100_000)
     attempt: int = Field(default=1, ge=1, le=10)
     trace_id: str | None = Field(default=None, pattern=r"^[0-9a-f]{32}$")
+    trace_context: dict[str, str] = Field(default_factory=dict)
 
 
 class SpecialistResult(BaseModel):
@@ -219,6 +233,7 @@ class SpecialistResult(BaseModel):
     tool_calls_used: int = Field(default=0, ge=0, le=50)
     token_usage: int = Field(default=0, ge=0, le=100_000)
     latency_ms: int = Field(default=0, ge=0, le=3_600_000)
+    error_class: str | None = Field(default=None, max_length=128)
     error_code: str | None = Field(default=None, max_length=128)
 
 
@@ -333,6 +348,7 @@ class VerificationResult(BaseModel):
 class StageState(BaseModel):
     request: StartRunRequest
     plan: list[str] = Field(default_factory=list)
+    supervisor_plan: SupervisorPlan | None = None
     results: list[InvestigationResult] = Field(default_factory=list)
     evidence: list[Evidence] = Field(default_factory=list)
     diagnosis: Diagnosis | None = None

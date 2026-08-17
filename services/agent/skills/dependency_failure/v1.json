@@ -2,7 +2,7 @@
   "id": "dependency_failure", "version": "1.0.0", "description": "Investigate a failing downstream dependency.",
   "match_conditions": {"fault_types": ["dependency_failure"], "title_keywords": ["dependency", "downstream", "upstream", "gateway", "third party"], "labels": {}},
   "instructions": ["Identify downstream target", "Compare downstream latency and errors", "Use absence of local deployment as counter evidence"],
-  "allowed_tools": ["query_metrics", "query_logs", "query_deployments"],
+  "allowed_tools": ["query_metrics", "query_logs", "query_deployments", "query_topology"],
   "required_evidence_types": ["metric", "log"], "optional_evidence_types": ["deployment"],
   "max_steps": 6, "max_tool_calls": 6, "token_budget": 9000, "deadline_seconds": 25,
   "stop_conditions": ["target dependency identified", "deadline exhausted"], "output_schema": {"type": "object", "required": ["root_cause_hypothesis", "evidence_ids"]}

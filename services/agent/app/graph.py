@@ -9,6 +9,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any, TypedDict
 
 from .callbacks import CallbackSink
+from .agents.supervisor import Supervisor
 from .budget import context_budget
 from .compression import ContextCompressor, context_items_to_evidence
 from .context_builder import ContextBuilder
@@ -65,6 +66,7 @@ class InvestigationGraph:
         self.catalog = catalog or SkillCatalog()
         self.router = DeterministicSkillRouter()
         self.planner = DeterministicPlanner()
+        self.supervisor = Supervisor()
         self.context_builder = ContextBuilder()
         self.compressor = compressor or ContextCompressor()
         self.context_compression_enabled = (
@@ -131,23 +133,22 @@ class InvestigationGraph:
             if stage == "PLAN":
                 selection = self.router.select(request.incident, self.catalog)
                 manifest = self.catalog.get(selection.skill_id)
-                plan = [call.tool_name for call in self.planner.plan(manifest.allowed_tools, request.incident)]
+                supervisor_plan = self.supervisor.plan(request, manifest)
+                plan = [supervisor_plan.specialist_tools[name] for name in supervisor_plan.selected_specialists]
                 await self._emit(request, StepEvent(
                     step_key="coordinator.plan", agent_name="coordinator", step_type="PLAN",
                     status=RunStatus.SUCCEEDED, summary=f"selected skill {selection.skill_id}@{selection.version}",
                     output={"skill": selection.model_dump(mode="json"), "tools": plan,
-                            "required_evidence": manifest.required_evidence_types},
+                            "required_evidence": manifest.required_evidence_types,
+                            "supervisor_plan": supervisor_plan.model_dump(mode="json")},
                 ))
-                return state.model_copy(update={"skill": selection, "plan": plan})
+                return state.model_copy(update={"skill": selection, "plan": plan, "supervisor_plan": supervisor_plan})
             if state.skill is None:
                 raise ValueError("PLAN checkpoint with selected skill is required")
             manifest = self.catalog.get(state.skill.skill_id)
             if stage == "INVESTIGATE":
-                calls = self.planner.plan(state.plan, request.incident)
-                if request.degradation_level == "DEGRADED":
-                    calls = [call for call in calls if call.tool_name != "search_runbooks"]
-                elif request.degradation_level == "CRITICAL":
-                    calls = [call for call in calls if call.tool_name in {"query_metrics", "query_logs"}]
+                supervisor_plan = state.supervisor_plan or self.supervisor.plan(request, manifest)
+                supervisor_plan = self.supervisor.apply_degradation(supervisor_plan, request)
                 remaining_calls = max(0, min(request.limits.max_tool_calls, manifest.max_tool_calls) - state.tool_calls_used)
                 deadline = datetime.now(timezone.utc) + timedelta(seconds=min(request.limits.deadline_seconds, manifest.deadline_seconds))
                 if parent_deadline_at is not None:
@@ -161,20 +162,42 @@ class InvestigationGraph:
                     service_name=request.incident.service_name, environment=request.incident.environment,
                     trace_id=request.trace_id or str(request.run_id).replace("-", ""), stage="INVESTIGATE",
                 )
-                updates: list[InvestigationResult | None] = [None] * len(calls)
-                semaphore = asyncio.Semaphore(self._specialist_limit)
-
-                async def run_specialist(index: int, call: ToolCall) -> None:
-                    """在并发上限内执行单个 Specialist，按计划顺序写回调查结果。"""
-                    async with semaphore:
-                        updates[index] = await self._specialist(request, call, invocation, cancel_event=cancel_event)
-
-                async with asyncio.TaskGroup() as group:
-                    for index, call in enumerate(calls):
-                        group.create_task(run_specialist(index, call))
-                completed = [item for item in updates if item is not None]
+                # 每个专家本阶段只执行一个工具；Supervisor 已按请求和 Skill 预算裁剪。
+                supervisor_plan = supervisor_plan.model_copy(update={
+                    "selected_specialists": supervisor_plan.selected_specialists[:remaining_calls],
+                    "specialist_tools": {
+                        name: supervisor_plan.specialist_tools[name]
+                        for name in supervisor_plan.selected_specialists[:remaining_calls]
+                    },
+                })
+                specialist_results = await self.supervisor.execute(
+                    supervisor_plan,
+                    request,
+                    harness=self.harness,
+                    context=invocation,
+                    reasoner=self.reasoner,
+                    cancel_event=cancel_event,
+                    parent_deadline_at=parent_deadline_at,
+                    after_tool_call=lambda event: self._emit_harness_event(request, event),
+                )
+                completed: list[InvestigationResult] = []
+                for item in specialist_results:
+                    result = InvestigationResult(
+                        agent=item.agent_name,
+                        status=item.status,
+                        summary=item.summary,
+                        confidence=0.9 if item.status == RunStatus.SUCCEEDED and item.evidence else 0.0,
+                        evidence=item.evidence,
+                        remaining_questions=item.missing_evidence or ([] if item.evidence else [item.error_code or "specialist returned no evidence"]),
+                    )
+                    completed.append(result)
+                    await self._emit(request, StepEvent(
+                        step_key=f"specialist.{item.agent_name}", agent_name=item.agent_name, step_type="READ_TOOL",
+                        status=result.status, summary=result.summary,
+                        output=item.model_dump(mode="json"),
+                    ))
                 return state.model_copy(update={"results": completed, "tool_calls_used": state.tool_calls_used + invocation.calls_used,
-                    "token_usage": state.token_usage + invocation.tokens_used})
+                    "token_usage": state.token_usage + invocation.tokens_used, "supervisor_plan": supervisor_plan})
             if stage == "AGGREGATE":
                 ledger = ledger_from_results(state.results)
                 evidence, conflicts = ledger.snapshot(), ledger.conflicts

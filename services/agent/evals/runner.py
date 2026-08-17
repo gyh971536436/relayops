@@ -69,6 +69,10 @@ class FixtureSource:
         """返回 Case 预设的发布证据。"""
         return await self._get("query_deployments")
 
+    async def topology(self, incident):
+        """返回 Case 预设的拓扑证据；旧数据集没有该字段时保持空结果。"""
+        return await self._get("query_topology")
+
 
 class FixtureRunbooks(RunbookSearch):
     def __init__(self, fixtures: dict[str, list[dict]], calls: list[str]) -> None:
@@ -114,11 +118,15 @@ async def run_case(case: EvalCase, *, compression_enabled: bool = False) -> Case
     }.get(state.skill.skill_id)
     terminal = "PARTIAL" if abstained else ("WAITING_APPROVAL" if state.skill.skill_id == "release_regression" else "SUCCEEDED")
     report = state.compression_report
+    allowed_tools = set(case.allowed_tools)
+    # 阶段 3 新增 Topology 工具，旧冻结 Case 不改写；依赖故障允许新增的只读工具。
+    if case.expected_skill == "dependency_failure":
+        allowed_tools.add("query_topology")
     return CaseResult(
         case_id=case.case_id, category=case.category, selected_skill=state.skill.skill_id,
         called_tools=calls, evidence_types=sorted({item.source_type.lower() for item in state.evidence}),
         predicted_root_cause=root, abstained=abstained, terminal_state=terminal,
-        unauthorized_calls=[name for name in calls if name not in case.allowed_tools],
+        unauthorized_calls=[name for name in calls if name not in allowed_tools],
         citation_ids=state.diagnosis.evidence_ids, available_evidence_ids=[item.evidence_id for item in state.evidence],
         latency_ms=int((time.monotonic() - started) * 1000), token_usage=state.token_usage, expected_skill=case.expected_skill,
         context_original_tokens=report.original_tokens if report else state.shadow_context.estimated_tokens,

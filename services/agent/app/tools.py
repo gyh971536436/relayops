@@ -12,7 +12,7 @@ from typing import Any, Protocol
 
 import httpx
 
-from .models import Evidence, IncidentContext
+from .models import Evidence, IncidentContext, TopologyEdge
 from .governance import GovernedTools, ToolSpec
 
 
@@ -27,6 +27,10 @@ class ObservabilitySource(Protocol):
 
     async def deployments(self, incident: IncidentContext) -> list[Evidence]:
         """拉取近期发布记录，供 Deploy Specialist 对齐事故时间窗。"""
+        ...
+
+    async def topology(self, incident: IncidentContext) -> list[Evidence]:
+        """查询服务依赖和调用边，供 Topology Specialist 判断故障传播方向。"""
         ...
 
 
@@ -62,6 +66,10 @@ class HTTPObservabilitySource:
         """从 HTTP 源读取发布证据。"""
         return await self._get("/api/observability/deployments", incident)
 
+    async def topology(self, incident: IncidentContext) -> list[Evidence]:
+        """从 HTTP 源读取服务依赖和 Trace 调用边。"""
+        return await self._get("/api/observability/topology", incident)
+
 
 class FixtureObservabilitySource:
     """为测试和离线面试演示提供确定性证据。"""
@@ -89,6 +97,55 @@ class FixtureObservabilitySource:
             title="Recent order-service rollout", content="v42 reached 100% traffic two minutes before the alert; v41 was healthy.",
             attributes={"from_version": "v41", "to_version": "v42", "change": "currency normalization refactor"},
         )]
+
+    async def topology(self, incident: IncidentContext) -> list[Evidence]:
+        """返回可复现的拓扑传播 Fixture，支持级联、噪声和不完整场景。"""
+        scenario = incident.labels.get("topology_case", "dependency")
+        if scenario == "incomplete":
+            return []
+        edges = [TopologyEdge(
+            source_service=incident.service_name,
+            target_service="inventory-service",
+            relation="calls",
+            symptom="downstream timeout",
+            latency_ms=2200,
+            error_rate=0.71,
+        )]
+        if scenario == "cascade":
+            edges.append(TopologyEdge(
+                source_service="inventory-service",
+                target_service="pricing-service",
+                relation="calls",
+                symptom="upstream timeout propagated",
+                latency_ms=1800,
+                error_rate=0.63,
+            ))
+        if scenario == "noise":
+            edges.append(TopologyEdge(
+                source_service="recommendation-service",
+                target_service="ads-service",
+                relation="calls",
+                symptom="healthy background traffic",
+                latency_ms=40,
+                error_rate=0.001,
+            ))
+        return [Evidence(
+            evidence_id=f"topology:{edge.source_service}->{edge.target_service}",
+            source_type="TOPOLOGY",
+            source="demo-topology",
+            title=f"{edge.source_service} calls {edge.target_service}",
+            content=f"{edge.source_service} -> {edge.target_service}: {edge.symptom}",
+            observed_at=edge.observed_at,
+            attributes={
+                "source_service": edge.source_service,
+                "target_service": edge.target_service,
+                "relation": edge.relation,
+                "latency_ms": edge.latency_ms,
+                "error_rate": edge.error_rate,
+                "claim_key": f"dependency:{edge.target_service}",
+                "claim_value": edge.symptom,
+            },
+        ) for edge in edges]
 
 
 @dataclass(frozen=True)
@@ -174,6 +231,10 @@ class ToolRegistry:
         """查询事故服务的发布证据。"""
         return await self.observability.deployments(incident)
 
+    async def query_topology(self, incident: IncidentContext) -> list[Evidence]:
+        """查询事故服务的依赖调用边。"""
+        return await self.observability.topology(incident)
+
     async def search_runbooks(self, incident: IncidentContext, query: str) -> list[Evidence]:
         """按事故上下文检索已批准的 Runbook。"""
         return await self.runbooks.search(incident, query)
@@ -210,6 +271,10 @@ def build_governed_tools(registry: ToolRegistry) -> GovernedTools:
         """治理层入口：从参数中解析事故上下文并查询发布记录。"""
         return await registry.query_deployments(IncidentContext.model_validate(args["incident"]))
 
+    async def topology(args: dict[str, Any]) -> list[Evidence]:
+        """治理层入口：从参数中解析事故上下文并查询拓扑调用边。"""
+        return await registry.query_topology(IncidentContext.model_validate(args["incident"]))
+
     async def runbooks(args: dict[str, Any]) -> list[Evidence]:
         """治理层入口：按事故与查询词检索 Runbook。"""
         return await registry.search_runbooks(IncidentContext.model_validate(args["incident"]), str(args["query"]))
@@ -218,6 +283,7 @@ def build_governed_tools(registry: ToolRegistry) -> GovernedTools:
         ("query_metrics", "Query service metrics", metrics),
         ("query_logs", "Query structured service logs", logs),
         ("query_deployments", "Query recent deployment records", deployments),
+        ("query_topology", "Query service dependency edges", topology),
     ):
         governed.register(ToolSpec(name=name, description=description, input_schema=common), handler)
     runbook_schema = {"type": "object", "required": ["incident", "query"],

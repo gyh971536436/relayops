@@ -25,6 +25,11 @@ func TestFaultInjectionProducesRealEvidence(t *testing.T) {
 	if err := json.NewDecoder(metrics.Body).Decode(&body); err != nil {
 		t.Fatal(err)
 	}
+	topology := httptest.NewRecorder()
+	l.handler().ServeHTTP(topology, httptest.NewRequest(http.MethodGet, "/api/observability/topology?service=order-service", nil))
+	if topology.Code != http.StatusOK {
+		t.Fatalf("topology status=%d", topology.Code)
+	}
 	if body.Data[0].Attributes["error_rate"].(float64) < .30 {
 		t.Fatalf("expected injected failures: %#v", body)
 	}

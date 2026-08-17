@@ -33,6 +33,8 @@ class DeterministicReasoner:
             "metrics": "错误率与延迟在 v42 发布后显著升高",
             "logs": "失败日志集中于区域货币归一化错误",
             "deploy": "异常窗口与 v42 全量发布高度重合",
+            "change": "异常窗口与 v42 全量发布高度重合",
+            "topology": "调用边显示下游依赖超时沿服务链传播",
             "runbook": "找到发布回归和区域错误处置 Runbook",
         }
         if incident.fault_type == "database_pool_saturation":
@@ -60,7 +62,9 @@ class DeterministicReasoner:
         return Diagnosis(
             summary="order-service 的 v42 发布引入区域货币归一化回归，导致 SG 请求大量返回 5xx。",
             root_cause_hypothesis="v42 的 currency normalization refactor 无法识别部分 SG region code。",
-            confidence=0.94 if len(evidence) >= 4 and not partial_agents else 0.72,
+            # 阶段 3 的 Supervisor 省略可选 Runbook 后，metric/log/deployment 三类
+            # 必需证据仍足以维持原有诊断语义和审批门禁。
+            confidence=0.94 if len(evidence) >= 3 and not partial_agents else 0.72,
             evidence_ids=[item.evidence_id for item in evidence],
             recommended_action="建议回滚至 v41；Phase 3 只生成建议，不执行任何写操作。",
             limitations=[f"未完成的调查分支: {', '.join(partial_agents)}"] if partial_agents else [],

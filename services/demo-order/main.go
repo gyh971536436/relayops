@@ -130,6 +130,7 @@ func (l *lab) handler() http.Handler {
 	mux.HandleFunc("GET /api/observability/metrics", l.metrics)
 	mux.HandleFunc("GET /api/observability/logs", l.logEvidence)
 	mux.HandleFunc("GET /api/observability/deployments", l.deployments)
+	mux.HandleFunc("GET /api/observability/topology", l.topology)
 	return mux
 }
 
@@ -264,6 +265,19 @@ func (l *lab) deployments(w http.ResponseWriter, _ *http.Request) {
 	l.mu.RUnlock()
 	content := fmt.Sprintf("%s replaced %s at %s; active mode is %s.", version, previous, deployedAt.Format(time.RFC3339), mode)
 	writeJSON(w, http.StatusOK, map[string]any{"data": []any{evidence("deploy:"+version, "DEPLOYMENT", "demo-deployments", "Latest order-service deployment", content, map[string]any{"from_version": previous, "to_version": version, "mode": mode})}})
+}
+
+// topology 返回稳定的依赖调用边，模拟 Trace/服务目录聚合后的只读拓扑证据。
+func (l *lab) topology(w http.ResponseWriter, r *http.Request) {
+	service := r.URL.Query().Get("service")
+	if service == "" {
+		service = "order-service"
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"data": []any{
+		evidence("topology:"+service+"->inventory-service", "TOPOLOGY", "demo-topology",
+			service+" calls inventory-service", service+" -> inventory-service: downstream timeout",
+			map[string]any{"source_service": service, "target_service": "inventory-service", "relation": "calls", "latency_ms": 2200, "error_rate": 0.71, "claim_key": "dependency:inventory-service", "claim_value": "downstream timeout"}),
+	}})
 }
 
 // evidence 组装调查图使用的只读证据对象，统一指标、日志和发布记录形状。

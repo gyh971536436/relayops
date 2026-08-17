@@ -643,7 +643,7 @@ WebSocket Ping/Pong 是协议层控制帧。服务端定期发 Ping，客户端�
 
 但 Specialist 不是越多越好。多分支会增加状态合并、延迟和模型调用成本；短任务、工具很少或强顺序依赖的场景，更适合单 Agent 或确定性工作流。当前项目默认使用 deterministic planner/reasoner，重点验证系统编排，而不是宣称多 Agent 一定更智能。
 
-**项目落点：** `InvestigationGraph` 将 `query_metrics`、`query_logs`、`query_deployments` 和 `search_runbooks` 分配给对应 Specialist，并统一聚合 `InvestigationResult`。
+**项目落点：** `Supervisor` 根据 Skill Manifest 将 `query_metrics`、`query_logs`、`query_deployments`、`query_topology` 和 `search_runbooks` 路由给受限 Specialist，并统一聚合为 `InvestigationResult`；Topology 专家输出依赖调用边，最终进入 Evidence Ledger。
 
 **高频追问：** 什么时候退回单 Agent？当任务简单、共享上下文很多、并行收益低于额外延迟与成本时。
 

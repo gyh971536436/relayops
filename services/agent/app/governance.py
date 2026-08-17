@@ -198,7 +198,13 @@ class DeterministicPlanner:
     def plan(self, tools: list[str], incident: IncidentContext) -> list[ToolCall]:
         """按 Skill Allow-list 生成确定性工具调用，不让模型自行挑选写工具。"""
         calls = []
-        agents = {"query_metrics": "metrics", "query_logs": "logs", "query_deployments": "deploy", "search_runbooks": "runbook"}
+        agents = {
+            "query_metrics": "metrics",
+            "query_logs": "logs",
+            "query_deployments": "deploy",
+            "query_topology": "topology",
+            "search_runbooks": "runbook",
+        }
         for tool in tools:
             arguments: dict[str, Any] = {"incident": incident.model_dump(mode="json")}
             if tool == "search_runbooks":

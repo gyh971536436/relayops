@@ -53,6 +53,18 @@ def query_deployments(incident: dict[str, Any]) -> list[dict[str, Any]]:
 
 
 @mcp.tool()
+def query_topology(incident: dict[str, Any]) -> list[dict[str, Any]]:
+    """返回演示服务依赖和 Trace 调用边，供 Topology Agent 判断传播方向。"""
+    service = str(incident.get("service_name", "order-service"))
+    return [evidence(
+        f"topology:{service}->inventory-service", "TOPOLOGY", f"{service} calls inventory-service",
+        f"{service} -> inventory-service: downstream timeout",
+        {"source_service": service, "target_service": "inventory-service", "relation": "calls",
+         "latency_ms": 2200, "error_rate": 0.71, "claim_key": "dependency:inventory-service",
+         "claim_value": "downstream timeout"})]
+
+
+@mcp.tool()
 def search_runbooks(incident: dict[str, Any], query: str) -> list[dict[str, Any]]:
     """搜索已审核的只读 Runbook，供调查图提出回滚建议前核对操作约束。"""
     return [evidence("runbook:rb-order-rollback", "RUNBOOK", "Release regression rollback",
