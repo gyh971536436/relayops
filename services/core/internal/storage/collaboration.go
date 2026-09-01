@@ -65,17 +65,23 @@ func (s *Store) EnsureDemoCollaboration(ctx context.Context, demoEmail string) e
 		return err
 	}
 	if _, err = tx.Exec(ctx, `INSERT INTO routing_rules(tenant_pattern,service_pattern,environment_pattern,severity_pattern,team_id,priority)
-		SELECT 'default','order-service','*','*',$1,10 WHERE NOT EXISTS (
-			SELECT 1 FROM routing_rules WHERE tenant_pattern='default' AND service_pattern='order-service' AND environment_pattern='*' AND severity_pattern='*' AND team_id=$1)
-		UNION ALL SELECT '*','*','*','*',$2,1000 WHERE NOT EXISTS (
-			SELECT 1 FROM routing_rules WHERE tenant_pattern='*' AND service_pattern='*' AND environment_pattern='*' AND severity_pattern='*' AND team_id=$2)`, commerceID, platformID); err != nil {
+		SELECT 'default','order-service','*','*',$1::uuid,10 WHERE NOT EXISTS (
+			SELECT 1 FROM routing_rules WHERE tenant_pattern='default' AND service_pattern='order-service' AND environment_pattern='*' AND severity_pattern='*' AND team_id=$1::uuid)`, commerceID); err != nil {
+		return err
+	}
+	if _, err = tx.Exec(ctx, `INSERT INTO routing_rules(tenant_pattern,service_pattern,environment_pattern,severity_pattern,team_id,priority)
+		SELECT '*','*','*','*',$1::uuid,1000 WHERE NOT EXISTS (
+			SELECT 1 FROM routing_rules WHERE tenant_pattern='*' AND service_pattern='*' AND environment_pattern='*' AND severity_pattern='*' AND team_id=$1::uuid)`, platformID); err != nil {
 		return err
 	}
 	if _, err = tx.Exec(ctx, `INSERT INTO escalation_policies(team_id,severity,after_seconds,target_team_id,action)
-		SELECT $1,'SEV1',0,$2,'ADD_TEAM' WHERE NOT EXISTS (
-			SELECT 1 FROM escalation_policies WHERE team_id=$1 AND severity='SEV1' AND after_seconds=0 AND target_team_id=$2 AND action='ADD_TEAM')
-		UNION ALL SELECT $1,'SEV2',900,NULL,'NOTIFY_LEAD' WHERE NOT EXISTS (
-			SELECT 1 FROM escalation_policies WHERE team_id=$1 AND severity='SEV2' AND after_seconds=900 AND action='NOTIFY_LEAD')`, commerceID, platformID); err != nil {
+		SELECT $1::uuid,'SEV1',0,$2::uuid,'ADD_TEAM' WHERE NOT EXISTS (
+			SELECT 1 FROM escalation_policies WHERE team_id=$1::uuid AND severity='SEV1' AND after_seconds=0 AND target_team_id=$2::uuid AND action='ADD_TEAM')`, commerceID, platformID); err != nil {
+		return err
+	}
+	if _, err = tx.Exec(ctx, `INSERT INTO escalation_policies(team_id,severity,after_seconds,target_team_id,action)
+		SELECT $1::uuid,'SEV2',900,NULL,'NOTIFY_LEAD' WHERE NOT EXISTS (
+			SELECT 1 FROM escalation_policies WHERE team_id=$1::uuid AND severity='SEV2' AND after_seconds=900 AND action='NOTIFY_LEAD')`, commerceID); err != nil {
 		return err
 	}
 	// 升级已有数据库时，旧 Incident 已在迁移中回填成员，但还没有团队归属；这里在种子团队可用后补齐。

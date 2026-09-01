@@ -28,7 +28,7 @@ func appendEventTx(ctx context.Context, tx pgx.Tx, roomID, eventType, actorType 
 	// 该插入有意与 room_events 放在同一事务中；如果发布前进程退出，Relay 重启后仍可发布。
 	_, err = tx.Exec(ctx, `INSERT INTO outbox_messages
 		(id,aggregate_type,aggregate_id,event_type,topic,message_key,payload,headers)
-		VALUES($1,'room',$2,$3,'relayops.room-events',$2,$4,$5)`,
+		VALUES($1,'room',$2::uuid,$3,'relayops.room-events',$2::text,$4,$5)`,
 		event.ID, roomID, eventType, payload, traceHeaders(event.RoomSeq, traceID))
 	return event, err
 }
